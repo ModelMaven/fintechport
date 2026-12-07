@@ -1,10 +1,19 @@
 import json
 import logging
+import os
+import re
 import httpx
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+
+# Latest free-tier Gemini models on Google AI Studio (in priority order)
+DEFAULT_GEMINI_MODELS: List[str] = [
+    os.getenv("GEMINI_MODEL", "gemini-4-hydrogen"),
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+]
 
 class AIService:
     def __init__(self):
@@ -14,9 +23,62 @@ class AIService:
             self.api_key = settings.OPENAI_API_KEY
             
         if self.api_key:
-            logger.info("AIService initialized with Gemini API Key")
+            logger.info(f"AIService initialized with Gemini API Key (primary model: {DEFAULT_GEMINI_MODELS[0]})")
         else:
             logger.warning("AIService initialized without API Key, using mock data")
+
+    def _call_gemini(self, prompt: str, use_search: bool = True, temperature: float = 0.2) -> Optional[str]:
+        """
+        Calls the Gemini v1beta generateContent API with automatic fallback across
+        the latest free-tier models if a model is rate-limited or unavailable.
+        """
+        headers = {"Content-Type": "application/json"}
+        payload: Dict[str, Any] = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": temperature},
+        }
+        if use_search:
+            payload["tools"] = [{"googleSearch": {}}]
+
+        # Deduplicate while preserving order
+        models_to_try = list(dict.fromkeys(DEFAULT_GEMINI_MODELS))
+
+        for model_name in models_to_try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={self.api_key}"
+            try:
+                with httpx.Client(timeout=90.0) as client:
+                    response = client.post(url, headers=headers, json=payload)
+                    if response.status_code == 200:
+                        res_json = response.json()
+                        candidates = res_json.get("candidates", [])
+                        if candidates:
+                            parts = candidates[0].get("content", {}).get("parts", [])
+                            text_chunks = [p.get("text", "") for p in parts if isinstance(p, dict) and p.get("text")]
+                            if text_chunks:
+                                return "\n".join(text_chunks).strip()
+                        logger.error(f"Gemini ({model_name}) response structure mismatch: {response.text}")
+                    else:
+                        logger.warning(
+                            f"Gemini ({model_name}) returned status {response.status_code}: {response.text}"
+                        )
+            except Exception as e:
+                logger.warning(f"Gemini ({model_name}) request failed: {e}")
+
+        return None
+
+    @staticmethod
+    def _extract_json(text: str) -> Dict[str, Any]:
+        """Extracts a JSON object from raw model output, handling markdown fences or surrounding prose."""
+        cleaned = text.strip()
+        fence_match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, re.DOTALL)
+        if fence_match:
+            cleaned = fence_match.group(1)
+        else:
+            start = cleaned.find("{")
+            end = cleaned.rfind("}")
+            if start != -1 and end != -1 and end > start:
+                cleaned = cleaned[start : end + 1]
+        return json.loads(cleaned)
 
     def generate_report_section(self, section_name: str, borrower_info: Dict[str, Any], project_info: Dict[str, Any], financial_info: Optional[Dict[str, Any]] = None) -> str:
         """
@@ -28,7 +90,7 @@ class AIService:
 
         prompt = f"""
         You are a Senior Principal Credit Analyst and AI Financial Writer at a Big Four consulting firm.
-        Generate an institutional-grade, professional bank project report section.
+        Generate an institutional-grade, professional bank project report section using the latest available market, industry, and company data.
         
         Section to Generate: {section_name}
         
@@ -48,44 +110,12 @@ class AIService:
         - Output the section directly as structured text or markdown.
         """
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={self.api_key}"
-        headers = {"Content-Type": "application/json"}
-        payload = {
-            "contents": [
-                {
-                    "parts": [
-                        {"text": prompt}
-                    ]
-                }
-            ],
-            "tools": [
-                {"googleSearch": {}}
-            ],
-            "generationConfig": {
-                "temperature": 0.2
-            }
-        }
+        result = self._call_gemini(prompt, use_search=True, temperature=0.2)
+        if result:
+            return result
 
-        try:
-            with httpx.Client(timeout=90.0) as client:
-                response = client.post(url, headers=headers, json=payload)
-                if response.status_code == 200:
-                    res_json = response.json()
-                    candidates = res_json.get("candidates", [])
-                    if candidates:
-                        content_obj = candidates[0].get("content", {})
-                        parts = content_obj.get("parts", [])
-                        if parts:
-                            return parts[0].get("text", "")
-                    
-                    logger.error(f"Gemini response structure mismatch: {response.text}")
-                else:
-                    logger.error(f"Gemini API returned error status {response.status_code}: {response.text}")
-            
-            return self._generate_mock_section(section_name, borrower_info, project_info, financial_info)
-        except Exception as e:
-            logger.error(f"Gemini API error during {section_name} generation: {e}")
-            return self._generate_mock_section(section_name, borrower_info, project_info, financial_info)
+        logger.error(f"All Gemini models failed during {section_name} generation; falling back to mock section")
+        return self._generate_mock_section(section_name, borrower_info, project_info, financial_info)
 
     def _generate_mock_section(self, section: str, borrower: Dict[str, Any], project: Dict[str, Any], financials: Optional[Dict[str, Any]]) -> str:
         company = borrower.get("company_name", "the Borrower")
@@ -189,8 +219,8 @@ We recommend the sanction of the following credit facilities for **{company}**'s
 
     def autofill_proposal(self, company_name: str, user_prompt: str) -> Dict[str, Any]:
         """
-        Uses Gemini API with Google Search Grounding to automatically fetch data from the internet
-        and construct a completed 15-step proposal JSON payload.
+        Uses Gemini API with Google Search Grounding to automatically fetch latest company
+        profile & financial data from the internet and construct a completed 15-step proposal JSON payload.
         """
         if not self.api_key:
             return {
@@ -199,7 +229,7 @@ We recommend the sanction of the following credit facilities for **{company}**'s
                 "industry": "Manufacturing",
                 "reg_number": "U74999DL2024PTC123456",
                 "inc_date": "2024-01-01",
-                "promoter_details": [{"name": "Promoter A", "age": 45, "equity_percentage": 100, "net_worth": 0.0}],
+                "promoter_details": [{"name": "Promoter A", "age": 45, "equity_percentage": 100, "net_worth": 5.0}],
                 "business_overview": "Mocked Business overview generated from default prompt.",
                 "market_share": "10%",
                 "major_customers": "Standard local buyers",
@@ -209,54 +239,81 @@ We recommend the sanction of the following credit facilities for **{company}**'s
                 "proposed_project_type": "Manufacturing",
                 "proposed_location": "Industrial Area, Phase 2",
                 "proposed_capacity": "5000 units/day",
-                "total_project_cost": 100000000.0,
-                "term_loan_required": 70000000.0,
-                "promoter_equity": 30000000.0,
-                "working_capital_required": 15000000.0,
-                "land_cost": 25000000.0,
-                "building_cost": 35000000.0,
-                "machinery_cost": 40000000.0,
+                "total_cost": 10.0,
+                "total_project_cost": 10.0,
+                "proposed_term_loan": 7.0,
+                "term_loan_required": 7.0,
+                "promoter_equity": 3.0,
+                "subsidy_grant": 0.0,
+                "wc_margin": 1.5,
+                "working_capital_required": 1.5,
+                "land_cost": 2.5,
+                "civil_works": 3.5,
+                "building_cost": 3.5,
+                "plant_machinery": 4.0,
+                "machinery_cost": 4.0,
+                "contingency": 0.0,
                 "contingency_cost": 0.0,
-                "current_assets": 30000000.0,
-                "current_liabilities": 20000000.0,
-                "projected_turnover": 120000000.0,
+                "existing_loans": [],
+                "audited_fy25_revenue": 11.0,
+                "audited_fy25_pat": 0.8,
+                "audited_fy25_depr": 0.4,
+                "projected_fy26_revenue": 13.0,
+                "projected_fy26_pat": 1.1,
+                "projected_fy26_depr": 0.5,
+                "current_assets": 3.0,
+                "current_liabilities": 2.0,
+                "projected_turnover": 12.0,
                 "financial_years": [
-                    {"year": "2023", "revenue": 80000000.0, "net_profit": 5000000.0},
-                    {"year": "2024", "revenue": 95000000.0, "net_profit": 6500000.0},
-                    {"year": "2025", "revenue": 110000000.0, "net_profit": 8000000.0}
+                    {"year": "2023", "revenue": 8.0, "net_profit": 0.5},
+                    {"year": "2024", "revenue": 9.5, "net_profit": 0.65},
+                    {"year": "2025", "revenue": 11.0, "net_profit": 0.8}
                 ],
                 "projected_years": [
-                    {"year": "2026", "revenue": 130000000.0, "net_profit": 11000000.0},
-                    {"year": "2027", "revenue": 155000000.0, "net_profit": 14000000.0}
+                    {"year": "2026", "revenue": 13.0, "net_profit": 1.1},
+                    {"year": "2027", "revenue": 15.5, "net_profit": 1.4}
                 ],
                 "repayment_tenure_months": 84,
                 "moratorium_months": 12,
                 "interest_rate_pct": 10.5,
+                "raw_material_risk": "Volatility in key industrial raw material prices",
+                "mitigation": "Long-term supplier contracts and quarterly price pass-through clauses",
                 "primary_security": "Hypothecation of plant and machinery",
+                "collateral_property": "Charge over factory land and building",
                 "collateral_security": "Charge over factory land and building",
                 "guarantees": "Personal guarantees of the promoters"
             }
 
+        from datetime import datetime
+        current_year = datetime.now().year
+        current_date = datetime.now().strftime("%Y-%m-%d")
+
         prompt = f"""
-        Search the web and gather information about the company: "{company_name}"
+        Today's date is {current_date} (Year: {current_year}).
+        Use Google Search to fetch the LATEST verified corporate profile, promoter/director details, and LATEST financial results (latest audited FY and latest projected/current FY) for the company: "{company_name}".
         Context/Additional Prompt: {user_prompt}
         
-        Generate a complete credit proposal data set for this company matching this JSON structure:
+        IMPORTANT INSTRUCTIONS:
+        1. Search the web for "{company_name}" annual report, MCA/CIN registration, screener/financials, latest revenue, net profit (PAT), depreciation, debt, and recent/ongoing projects as of {current_year}.
+        2. ALL monetary numeric fields MUST be expressed in **Crores INR** (e.g. if revenue is Rs. 150 Crores, write 150.0; if Rs. 25,000 Crores, write 25000.0; do NOT write raw Rupees like 1500000000).
+        3. Populate BOTH the company profile fields AND the financial statement fields (`audited_fy25_revenue`, `audited_fy25_pat`, `audited_fy25_depr`, `projected_fy26_revenue`, `projected_fy26_pat`, `projected_fy26_depr`) with the most recent audited and projected/trailing figures found.
+        
+        Generate a complete credit proposal JSON object matching this exact structure:
         {{
             "company_name": "...",
             "constitution": "Private Limited Company" (or "Public Limited Company", "Limited Liability Partnership (LLP)", "Proprietorship", "Partnership Firm"),
             "industry": "Manufacturing" (or "Real Estate Development", "Healthcare & Hospitals", "Hotel & Hospitality", "Solar Energy IPP", "Logistics & Warehouse"),
-            "reg_number": "...",
+            "reg_number": "Latest CIN / Registration number if found",
             "inc_date": "YYYY-MM-DD",
             "promoter_details": [
                 {{
                     "name": "...",
                     "age": 45,
-                    "equity_percentage": 100,
-                    "net_worth": 0.0
+                    "equity_percentage": 50,
+                    "net_worth": 10.0
                 }}
             ],
-            "business_overview": "...",
+            "business_overview": "Detailed overview including latest business operations and milestones",
             "market_share": "...",
             "major_customers": "...",
             "completed_projects": [
@@ -274,80 +331,65 @@ We recommend the sanction of the following credit facilities for **{company}**'s
                 }}
             ],
             "proposed_project_name": "...",
-            "proposed_project_type": "Manufacturing" (or other list types),
+            "proposed_project_type": "Manufacturing",
             "proposed_location": "...",
             "proposed_capacity": "...",
-            "total_project_cost": 125000000.0,
-            "term_loan_required": 80000000.0,
-            "promoter_equity": 45000000.0,
-            "working_capital_required": 20000000.0,
-            "land_cost": 30000000.0,
-            "building_cost": 40000000.0,
-            "machinery_cost": 50000000.0,
-            "contingency_cost": 5000000.0,
-            "current_assets": 40000000.0,
-            "current_liabilities": 25000000.0,
-            "projected_turnover": 150000000.0,
+            "land_cost": 3.0,
+            "civil_works": 4.0,
+            "plant_machinery": 5.0,
+            "contingency": 0.5,
+            "wc_margin": 2.0,
+            "total_cost": 14.5,
+            "promoter_equity": 4.5,
+            "proposed_term_loan": 10.0,
+            "subsidy_grant": 0.0,
+            "existing_loans": [
+                {{
+                    "lender": "...",
+                    "amount": 5.0,
+                    "emi": 0.1
+                }}
+            ],
+            "audited_fy25_revenue": 14.0,
+            "audited_fy25_pat": 1.2,
+            "audited_fy25_depr": 0.5,
+            "projected_fy26_revenue": 16.5,
+            "projected_fy26_pat": 1.5,
+            "projected_fy26_depr": 0.6,
+            "current_assets": 4.0,
+            "current_liabilities": 2.5,
+            "projected_turnover": 16.5,
             "financial_years": [
-                {{"year": "2023", "revenue": 100000000.0, "net_profit": 8000000.0}},
-                {{"year": "2024", "revenue": 120000000.0, "net_profit": 10000000.0}},
-                {{"year": "2025", "revenue": 140000000.0, "net_profit": 12000000.0}}
+                {{"year": "2024", "revenue": 12.0, "net_profit": 1.0}},
+                {{"year": "2025", "revenue": 14.0, "net_profit": 1.2}},
+                {{"year": "2026", "revenue": 16.5, "net_profit": 1.5}}
             ],
             "projected_years": [
-                {{"year": "2026", "revenue": 160000000.0, "net_profit": 15000000.0}},
-                {{"year": "2027", "revenue": 190000000.0, "net_profit": 18000000.0}}
+                {{"year": "2026", "revenue": 16.5, "net_profit": 1.5}},
+                {{"year": "2027", "revenue": 19.0, "net_profit": 1.8}}
             ],
             "repayment_tenure_months": 84,
             "moratorium_months": 12,
             "interest_rate_pct": 10.5,
+            "raw_material_risk": "...",
+            "mitigation": "...",
             "primary_security": "...",
-            "collateral_security": "...",
+            "collateral_property": "...",
             "guarantees": "..."
         }}
         
-        Return ONLY valid JSON. Do not include markdown formatting or backticks like ```json.
+        Return ONLY valid JSON. Do not include markdown formatting or backticks.
         """
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={self.api_key}"
-        headers = {"Content-Type": "application/json"}
-        payload = {
-            "contents": [
-                {
-                    "parts": [
-                        {"text": prompt}
-                    ]
-                }
-            ],
-            "tools": [
-                {"googleSearch": {}}
-            ],
-            "generationConfig": {
-                "temperature": 0.2
-            }
-        }
-
         try:
-            logger.info(f"Sending autofill request to Gemini for: {company_name}")
-            with httpx.Client(timeout=90.0) as client:
-                response = client.post(url, headers=headers, json=payload)
-                logger.info(f"Gemini API returned status code {response.status_code}")
-                if response.status_code == 200:
-                    res_json = response.json()
-                    candidates = res_json.get("candidates", [])
-                    if candidates:
-                        content_obj = candidates[0].get("content", {})
-                        parts = content_obj.get("parts", [])
-                        if parts:
-                            txt = parts[0].get("text", "").strip()
-                            logger.info(f"Gemini raw response text length: {len(txt)}")
-                            if txt.startswith("```"):
-                                txt = txt.split("```")[1]
-                                if txt.startswith("json"):
-                                    txt = txt[4:]
-                            return json.loads(txt.strip())
-                    logger.error(f"Gemini response structure mismatch: {res_json}")
-                else:
-                    logger.error(f"Gemini API error status: {response.text}")
+            logger.info(f"Sending autofill request to Gemini ({DEFAULT_GEMINI_MODELS[0]}) for: {company_name}")
+            txt = self._call_gemini(prompt, use_search=True, temperature=0.2)
+            if txt:
+                logger.info(f"Gemini raw response text length: {len(txt)}")
+                parsed = self._extract_json(txt)
+                if isinstance(parsed, dict) and parsed:
+                    return parsed
+            logger.error("All Gemini models failed or returned empty JSON for autofill")
             return {}
         except Exception as e:
             logger.error(f"Gemini autofill API error: {e}")

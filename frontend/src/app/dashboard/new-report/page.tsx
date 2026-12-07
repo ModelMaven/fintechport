@@ -76,11 +76,23 @@ export default function NewReportWizard() {
           proposed_term_loan: toCrores(data.proposed_term_loan || data.term_loan_required),
           subsidy_grant: toCrores(data.subsidy_grant),
           existing_loans: data.existing_loans || [],
-          audited_fy25_revenue: toCrores(data.audited_fy25_revenue),
-          audited_fy25_pat: toCrores(data.audited_fy25_pat),
+          audited_fy25_revenue: toCrores(
+            data.audited_fy25_revenue ??
+              data.financial_years?.[data.financial_years.length - 1]?.revenue
+          ),
+          audited_fy25_pat: toCrores(
+            data.audited_fy25_pat ??
+              data.financial_years?.[data.financial_years.length - 1]?.net_profit
+          ),
           audited_fy25_depr: toCrores(data.audited_fy25_depr),
-          projected_fy26_revenue: toCrores(data.projected_fy26_revenue),
-          projected_fy26_pat: toCrores(data.projected_fy26_pat),
+          projected_fy26_revenue: toCrores(
+            data.projected_fy26_revenue ??
+              data.projected_years?.[0]?.revenue ??
+              data.projected_turnover
+          ),
+          projected_fy26_pat: toCrores(
+            data.projected_fy26_pat ?? data.projected_years?.[0]?.net_profit
+          ),
           projected_fy26_depr: toCrores(data.projected_fy26_depr),
           raw_material_risk: data.raw_material_risk || "",
           mitigation: data.mitigation || "",
