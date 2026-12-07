@@ -1,18 +1,20 @@
 import json
 import logging
 import os
-import re
 import httpx
 from typing import Dict, Any, Optional, List
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-# Latest free-tier Gemini models on Google AI Studio (in priority order)
+# Latest free-tier Gemini models on Google AI Studio (in priority order, keeping 2.5-flash as proven fallback)
 DEFAULT_GEMINI_MODELS: List[str] = [
     os.getenv("GEMINI_MODEL", "gemini-4-hydrogen"),
     "gemini-3.8-flash",
+    "gemini-3.5-flash",
+    "gemini-3-flash-preview",
     "gemini-3.5-flash-lite",
+    "gemini-2.5-flash",
 ]
 
 class AIService:
@@ -21,48 +23,100 @@ class AIService:
         self.api_key = settings.GEMINI_API_KEY
         if not self.api_key and settings.OPENAI_API_KEY and settings.OPENAI_API_KEY != "mock_openai_key":
             self.api_key = settings.OPENAI_API_KEY
+        self._discovered_models: Optional[List[str]] = None
             
         if self.api_key:
             logger.info(f"AIService initialized with Gemini API Key (primary model: {DEFAULT_GEMINI_MODELS[0]})")
         else:
             logger.warning("AIService initialized without API Key, using mock data")
 
+    def _get_candidate_models(self) -> List[str]:
+        """
+        Returns prioritized Gemini model IDs, enriched with live models discovered
+        from Google AI Studio's /v1beta/models endpoint for this API key.
+        """
+        candidates = list(dict.fromkeys(DEFAULT_GEMINI_MODELS))
+        if self._discovered_models is None and self.api_key:
+            try:
+                list_url = f"https://generativelanguage.googleapis.com/v1beta/models?key={self.api_key}"
+                with httpx.Client(timeout=10.0) as client:
+                    resp = client.get(list_url)
+                    if resp.status_code == 200:
+                        models_data = resp.json().get("models", [])
+                        valid = []
+                        for m in models_data:
+                            methods = m.get("supportedGenerationMethods", [])
+                            name = m.get("name", "")
+                            if "generateContent" in methods and name.startswith("models/"):
+                                model_id = name.replace("models/", "", 1)
+                                if "gemini" in model_id and "tts" not in model_id and "image" not in model_id and "embedding" not in model_id:
+                                    valid.append(model_id)
+                        self._discovered_models = valid
+                        logger.info(f"Discovered Gemini models for API key: {valid[:10]}")
+                    else:
+                        self._discovered_models = []
+            except Exception as e:
+                logger.warning(f"Failed to list Gemini models: {e}")
+                self._discovered_models = []
+
+        if self._discovered_models:
+            # Prefer our priority list filtered to what actually exists, then any remaining discovered flash/hydrogen models
+            existing_set = set(self._discovered_models)
+            prioritized = [m for m in candidates if m in existing_set]
+            # Add newest discovered flash/hydrogen/pro models not in our static list
+            extras = [
+                m for m in reversed(self._discovered_models)
+                if m not in prioritized and any(k in m for k in ("hydrogen", "flash", "gemini-4", "gemini-3", "gemini-2.5"))
+            ]
+            combined = prioritized + extras
+            if combined:
+                return combined[:5]
+
+        return candidates
+
     def _call_gemini(self, prompt: str, use_search: bool = True, temperature: float = 0.2) -> Optional[str]:
         """
         Calls the Gemini v1beta generateContent API with automatic fallback across
-        the latest free-tier models if a model is rate-limited or unavailable.
+        available free-tier models (and without googleSearch if a model rejects the tool).
         """
         headers = {"Content-Type": "application/json"}
-        payload: Dict[str, Any] = {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": temperature},
-        }
-        if use_search:
-            payload["tools"] = [{"googleSearch": {}}]
-
-        # Deduplicate while preserving order
-        models_to_try = list(dict.fromkeys(DEFAULT_GEMINI_MODELS))
+        models_to_try = self._get_candidate_models()
 
         for model_name in models_to_try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={self.api_key}"
-            try:
-                with httpx.Client(timeout=90.0) as client:
-                    response = client.post(url, headers=headers, json=payload)
-                    if response.status_code == 200:
-                        res_json = response.json()
-                        candidates = res_json.get("candidates", [])
-                        if candidates:
-                            parts = candidates[0].get("content", {}).get("parts", [])
-                            text_chunks = [p.get("text", "") for p in parts if isinstance(p, dict) and p.get("text")]
-                            if text_chunks:
-                                return "\n".join(text_chunks).strip()
-                        logger.error(f"Gemini ({model_name}) response structure mismatch: {response.text}")
-                    else:
-                        logger.warning(
-                            f"Gemini ({model_name}) returned status {response.status_code}: {response.text}"
-                        )
-            except Exception as e:
-                logger.warning(f"Gemini ({model_name}) request failed: {e}")
+            search_modes = [True, False] if use_search else [False]
+
+            for try_search in search_modes:
+                payload: Dict[str, Any] = {
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"temperature": temperature},
+                }
+                if try_search:
+                    payload["tools"] = [{"googleSearch": {}}]
+
+                try:
+                    with httpx.Client(timeout=25.0) as client:
+                        response = client.post(url, headers=headers, json=payload)
+                        if response.status_code == 200:
+                            res_json = response.json()
+                            candidates = res_json.get("candidates", [])
+                            if candidates:
+                                parts = candidates[0].get("content", {}).get("parts", [])
+                                text_chunks = [p.get("text", "") for p in parts if isinstance(p, dict) and p.get("text")]
+                                if text_chunks:
+                                    return "\n".join(text_chunks).strip()
+                            logger.error(f"Gemini ({model_name}) response structure mismatch: {response.text}")
+                            break
+                        else:
+                            logger.warning(
+                                f"Gemini ({model_name}, search={try_search}) returned {response.status_code}: {response.text[:300]}"
+                            )
+                            # Only retry same model without search if 400 (tool unsupported); for 404/429/5xx move to next model
+                            if response.status_code != 400:
+                                break
+                except Exception as e:
+                    logger.warning(f"Gemini ({model_name}, search={try_search}) request failed: {e}")
+                    break
 
         return None
 
@@ -70,14 +124,10 @@ class AIService:
     def _extract_json(text: str) -> Dict[str, Any]:
         """Extracts a JSON object from raw model output, handling markdown fences or surrounding prose."""
         cleaned = text.strip()
-        fence_match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, re.DOTALL)
-        if fence_match:
-            cleaned = fence_match.group(1)
-        else:
-            start = cleaned.find("{")
-            end = cleaned.rfind("}")
-            if start != -1 and end != -1 and end > start:
-                cleaned = cleaned[start : end + 1]
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start != -1 and end != -1 and end > start:
+            cleaned = cleaned[start : end + 1]
         return json.loads(cleaned)
 
     def generate_report_section(self, section_name: str, borrower_info: Dict[str, Any], project_info: Dict[str, Any], financial_info: Optional[Dict[str, Any]] = None) -> str:
