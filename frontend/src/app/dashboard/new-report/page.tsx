@@ -532,15 +532,22 @@ export default function NewReportWizard() {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {formData.promoter_details.map((p, idx) => (
-                    <div key={idx} className="p-3 border border-brand-border rounded-xl bg-brand-surface/40 flex justify-between items-center">
-                      <div>
-                        <p className="font-bold text-brand-textPrimary">{p.name}</p>
-                        <span className="text-[10px] text-brand-textSecondary">Age: {p.age} | Shares: {p.equity_percentage}%</span>
+                  {formData.promoter_details.map((p, idx) => {
+                    const nw = Number(p.net_worth) || 0;
+                    const nwCrores = nw >= 100000 ? nw / 10000000 : nw;
+                    return (
+                      <div key={idx} className="p-3 border border-brand-border rounded-xl bg-brand-surface/40 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
+                        <div>
+                          <p className="font-bold text-brand-textPrimary">
+                            {p.name}
+                            {p.designation ? <span className="ml-2 text-[10px] font-medium text-brand-textSecondary">({p.designation})</span> : null}
+                          </p>
+                          <span className="text-[10px] text-brand-textSecondary">Age: {p.age ?? "N/A"} | Shares: {p.equity_percentage ?? 0}%</span>
+                        </div>
+                        <span className="font-mono font-bold text-brand-primary">Rs. {nwCrores.toFixed(2)} Cr Net Worth</span>
                       </div>
-                      <span className="font-mono font-bold text-brand-primary">Rs. {(p.net_worth / 10000000).toFixed(2)} Cr Net Worth</span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

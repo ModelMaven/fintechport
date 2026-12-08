@@ -306,8 +306,8 @@ We recommend the sanction of the following credit facilities for **{company}**'s
         Context/Additional Prompt: {user_prompt}
         
         IMPORTANT INSTRUCTIONS:
-        1. Provide the latest available corporate registration (CIN), incorporation date, key promoters, latest revenue, net profit (PAT), depreciation, debt, and recent/ongoing projects as of {current_year}.
-        2. ALL monetary numeric fields MUST be expressed in **Crores INR** (e.g. if revenue is Rs. 150 Crores, write 150.0; do NOT write raw Rupees like 1500000000).
+        1. Provide the latest available corporate registration (CIN), incorporation date, ALL key promoters/founders/managing directors and major promoter-group shareholders (include every key promoter, not just one), latest revenue, net profit (PAT), depreciation, debt, and recent/ongoing projects as of {current_year}.
+        2. ALL monetary numeric fields (including each promoter's `net_worth`) MUST be expressed in **Crores INR** (e.g. if revenue is Rs. 150 Crores, write 150.0; do NOT write raw Rupees like 1500000000).
         3. Populate BOTH the company profile fields AND the financial statement fields (`audited_fy25_revenue`, `audited_fy25_pat`, `audited_fy25_depr`, `projected_fy26_revenue`, `projected_fy26_pat`, `projected_fy26_depr`).
         
         Generate a complete credit proposal JSON object matching this exact structure:
@@ -319,10 +319,18 @@ We recommend the sanction of the following credit facilities for **{company}**'s
             "inc_date": "YYYY-MM-DD",
             "promoter_details": [
                 {{
-                    "name": "...",
-                    "age": 45,
-                    "equity_percentage": 50,
-                    "net_worth": 10.0
+                    "name": "Full name of Promoter / Director 1",
+                    "designation": "Chairman / Managing Director / Promoter",
+                    "age": 52,
+                    "equity_percentage": 35.0,
+                    "net_worth": 150.0
+                }},
+                {{
+                    "name": "Full name of Promoter / Director 2",
+                    "designation": "Co-Founder / Executive Director",
+                    "age": 48,
+                    "equity_percentage": 25.0,
+                    "net_worth": 100.0
                 }}
             ],
             "business_overview": "...",
