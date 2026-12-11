@@ -5,6 +5,7 @@ import httpx
 from datetime import datetime
 from typing import Dict, Any, Optional, List
 from app.core.config import settings
+from app.services.screener_service import fetch_screener_data
 
 logger = logging.getLogger(__name__)
 
@@ -300,13 +301,22 @@ We recommend the sanction of the following credit facilities for **{company}**'s
         current_year = datetime.now().year
         current_date = datetime.now().strftime("%Y-%m-%d")
 
+        screener_data = fetch_screener_data(company_name)
+        screener_block = ""
+        if screener_data:
+            logger.info(f"Fetched live Screener.in data for {company_name}: {screener_data.get('screener_url')}")
+            screener_block = f"""
+        LIVE SCREENER.IN DATA (Authoritative latest figures in Rs. Crores — use these exact numbers for historical/TTM revenue, net profit, depreciation, borrowings, and promoter shareholding %):
+        {json.dumps(screener_data, indent=2)}
+        """
+
         prompt = f"""
         Today's date is {current_date} (Year: {current_year}).
         Gather the LATEST verified corporate profile, promoter/director details, and LATEST financial results (latest audited FY and latest projected/current FY) for the company: "{company_name}".
         Context/Additional Prompt: {user_prompt}
-        
+        {screener_block}
         IMPORTANT INSTRUCTIONS:
-        1. Provide the latest available corporate registration (CIN), incorporation date, ALL key promoters/founders/managing directors and major promoter-group shareholders (include every key promoter, not just one), latest revenue, net profit (PAT), depreciation, debt, and recent/ongoing projects as of {current_year}.
+        1. Provide the latest available corporate registration (CIN), incorporation date, ALL key promoters/founders/managing directors and major promoter-group shareholders (include every key promoter, not just one), latest revenue, net profit (PAT), depreciation, debt, and recent/ongoing projects as of {current_year}. If LIVE SCREENER.IN DATA is provided above, treat its Sales, Net Profit, Depreciation, Borrowings, and Shareholding figures (already in Rs. Crores) as the primary ground truth.
         2. ALL monetary numeric fields (including each promoter's `net_worth`) MUST be expressed in **Crores INR** (e.g. if revenue is Rs. 150 Crores, write 150.0; do NOT write raw Rupees like 1500000000).
         3. Populate BOTH the company profile fields AND the financial statement fields (`audited_fy25_revenue`, `audited_fy25_pat`, `audited_fy25_depr`, `projected_fy26_revenue`, `projected_fy26_pat`, `projected_fy26_depr`).
         
