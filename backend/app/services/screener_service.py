@@ -210,10 +210,13 @@ def fetch_web_search_context(company_name: str, user_prompt: str = "", include_f
     # 1. Live Google/Web Search via Serper.dev or Tavily (if API key configured)
     serper_key = os.getenv("SERPER_API_KEY", "").strip()
     tavily_key = os.getenv("TAVILY_API_KEY", "").strip()
+    # Strip legal suffixes and avoid strict quotes so 'Advanced Systek Pvt Ltd' matches 'Advanced Sys-Tek Limited'
+    core_name = re.sub(r"\b(Pvt\.?|Private|Ltd\.?|Limited|LLP)\b", "", company_name, flags=re.IGNORECASE).strip()
+    core_name = re.sub(r"\s+", " ", core_name) or company_name
     search_query = (
-        f'"{company_name}" promoters directors CIN shareholding revenue profit India'
+        f"{core_name} promoters directors CIN shareholding revenue profit India"
         if include_financials
-        else f'"{company_name}" promoters board of directors shareholding India'
+        else f"{core_name} promoters board of directors shareholding India"
     )
 
     if serper_key:
