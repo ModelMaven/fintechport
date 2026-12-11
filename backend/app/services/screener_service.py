@@ -187,39 +187,87 @@ def fetch_screener_data(company_name: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-def fetch_web_search_context(company_name: str, user_prompt: str = "") -> List[Dict[str, str]]:
+def fetch_web_search_context(company_name: str, user_prompt: str = "", include_financials: bool = True) -> List[Dict[str, str]]:
     """
-    Fetches live internet search snippets (via DuckDuckGo HTML) for company profile,
-    CIN, directors/promoters, and financial data when a company is not on Screener.in
-    or to supplement Screener with individual promoter/director details.
+    Fetches verified company profile, founders, key people/directors, and financial
+    summary from Wikipedia's official public JSON API (zero bot-gate).
     """
     if not company_name or not company_name.strip():
         return []
 
-    queries = [
-        f"{company_name.strip()} CIN directors promoters revenue profit financial India",
-    ]
-    if user_prompt and user_prompt.strip():
-        queries.append(f"{company_name.strip()} {user_prompt.strip()}")
-
     results: List[Dict[str, str]] = []
-    seen_snippets = set()
+    wiki_headers = {"User-Agent": "LoanCraftAI/1.0 (https://loancraftai.vercel.app)"}
 
     try:
-        with httpx.Client(headers=SCREENER_HEADERS, timeout=6.0, follow_redirects=True) as client:
-            for q in queries[:2]:
-                resp = client.post("https://html.duckduckgo.com/html/", data={"q": q})
-                if resp.status_code != 200:
-                    continue
-                titles = re.findall(r'class="result__a"[^>]*>(.*?)</a>', resp.text, re.DOTALL)
-                snippets = re.findall(r'class="result__snippet"[^>]*>(.*?)</a>', resp.text, re.DOTALL)
-                for idx, raw_snip in enumerate(snippets[:6]):
-                    snip = html_lib.unescape(_strip_html(raw_snip))
-                    title = html_lib.unescape(_strip_html(titles[idx])) if idx < len(titles) else ""
-                    if snip and snip not in seen_snippets:
-                        seen_snippets.add(snip)
-                        results.append({"title": title, "snippet": snip})
-    except Exception as e:
-        logger.warning(f"Web search fallback failed for {company_name}: {e}")
+        with httpx.Client(headers=wiki_headers, timeout=6.0, follow_redirects=True) as client:
+            search_resp = client.get(
+                "https://en.wikipedia.org/w/api.php",
+                params={
+                    "action": "query",
+                    "list": "search",
+                    "srsearch": f"{company_name.strip()} company",
+                    "format": "json",
+                    "srlimit": 2,
+                },
+            )
+            if search_resp.status_code != 200:
+                return []
 
-    return results[:10]
+            hits = search_resp.json().get("query", {}).get("search", [])
+            if not hits:
+                return []
+
+            title = hits[0].get("title", "")
+            if not title:
+                return []
+
+            page_resp = client.get(
+                "https://en.wikipedia.org/w/api.php",
+                params={
+                    "action": "query",
+                    "prop": "extracts|revisions",
+                    "exintro": "1",
+                    "explaintext": "1",
+                    "rvprop": "content",
+                    "rvsection": "0",
+                    "redirects": "1",
+                    "titles": title,
+                    "format": "json",
+                },
+            )
+            if page_resp.status_code != 200:
+                return []
+
+            pages = page_resp.json().get("query", {}).get("pages", {})
+            for page in pages.values():
+                extract = (page.get("extract") or "").strip()
+                revs = page.get("revisions") or []
+                infobox_raw = revs[0].get("*", "") if revs and isinstance(revs[0], dict) else ""
+                # Extract key infobox lines (founder, key_people, founded, industry, revenue, net_income, assets)
+                infobox_lines = []
+                for line in infobox_raw.splitlines():
+                    low = line.lower().strip()
+                    if any(
+                        low.startswith(f"| {k}") or low.startswith(f"|{k}")
+                        for k in ("name", "founder", "key_people", "founded", "industry", "revenue", "operating_income", "net_income", "assets", "equity", "hq_location", "location_city")
+                    ):
+                        clean_line = re.sub(r"\[\[([^|\]]+\|)?([^\]]+)\]\]", r"\2", line)
+                        clean_line = re.sub(r"\{\{[^}]*\}\}", "", clean_line)
+                        clean_line = re.sub(r"<[^>]+>", " ", clean_line)
+                        clean_line = re.sub(r"\s+", " ", clean_line).strip(" |")
+                        if clean_line:
+                            infobox_lines.append(clean_line)
+
+                if extract or infobox_lines:
+                    results.append(
+                        {
+                            "source": "wikipedia.org",
+                            "title": title,
+                            "summary": extract[:1200],
+                            "infobox": infobox_lines[:15],
+                        }
+                    )
+    except Exception as e:
+        logger.warning(f"Wikipedia API lookup failed for {company_name}: {e}")
+
+    return results

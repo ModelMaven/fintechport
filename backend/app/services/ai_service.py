@@ -302,7 +302,11 @@ We recommend the sanction of the following credit facilities for **{company}**'s
         current_date = datetime.now().strftime("%Y-%m-%d")
 
         screener_data = fetch_screener_data(company_name)
-        web_snippets = fetch_web_search_context(company_name, user_prompt) if not screener_data else []
+        web_snippets = fetch_web_search_context(
+            company_name,
+            user_prompt,
+            include_financials=not bool(screener_data),
+        )
         screener_block = ""
         if screener_data:
             logger.info(f"Fetched live Screener.in data for {company_name}: {screener_data.get('screener_url')}")
@@ -310,10 +314,10 @@ We recommend the sanction of the following credit facilities for **{company}**'s
         LIVE SCREENER.IN DATA (Authoritative latest figures in Rs. Crores — use these exact numbers for historical/TTM revenue, net profit, depreciation, borrowings, and promoter shareholding %):
         {json.dumps(screener_data, indent=2)}
         """
-        elif web_snippets:
-            logger.info(f"Company not on Screener.in; fetched {len(web_snippets)} live web search snippets for {company_name}")
-            screener_block = f"""
-        LIVE INTERNET SEARCH RESULTS (Use these verified web snippets for CIN, directors/promoters, business profile, and latest financials):
+        if web_snippets:
+            logger.info(f"Fetched {len(web_snippets)} live web search snippets for {company_name}")
+            screener_block += f"""
+        LIVE INTERNET SEARCH RESULTS (Use these verified web snippets for CIN, exact individual promoters/directors, business profile, and latest financials):
         {json.dumps(web_snippets, indent=2)}
         """
 
@@ -324,7 +328,7 @@ We recommend the sanction of the following credit facilities for **{company}**'s
         {screener_block}
         IMPORTANT INSTRUCTIONS:
         1. Provide the latest available corporate registration (CIN), incorporation date, ALL key promoters/founders/managing directors and major promoter-group shareholders (include every key promoter, not just one), latest revenue, net profit (PAT), depreciation, debt, and recent/ongoing projects as of {current_year}. If LIVE SCREENER.IN DATA is provided above, treat its Sales, Net Profit, Depreciation, Borrowings, and Shareholding figures (already in Rs. Crores) as the primary ground truth.
-        2. For `promoter_details`: list ALL actual key promoters/directors/founders accurately. Do NOT assign the entire aggregate Promoter Group shareholding % from Screener to a single individual unless they are the sole promoter; if shareholding is held across promoter-group entities/family members, list each key promoter with their actual individual shareholding % (or 0.0 if unknown) and include a `"Promoter Group Entities"` entry for the remaining promoter holding so the sum is accurate.
+        2. For `promoter_details`: list ONLY real, verified promoters, founders, and directors from the live data/search results. Do NOT invent fake names, ages, shareholding percentages, or net worths. If an individual promoter's exact `age`, `equity_percentage`, or `net_worth` is not verified, set it to `0` (do NOT guess inflated numbers), and include a `"Promoter & Promoter Group"` entry if aggregate promoter % is known from Screener.in.
         3. ALL monetary numeric fields (including each promoter's `net_worth`) MUST be expressed in **Crores INR** (e.g. if revenue is Rs. 150 Crores, write 150.0; do NOT write raw Rupees like 1500000000).
         4. Populate BOTH the company profile fields AND the financial statement fields (`audited_fy25_revenue`, `audited_fy25_pat`, `audited_fy25_depr`, `projected_fy26_revenue`, `projected_fy26_pat`, `projected_fy26_depr`).
         
