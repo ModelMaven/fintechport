@@ -9,12 +9,12 @@ from app.services.screener_service import fetch_screener_data
 
 logger = logging.getLogger(__name__)
 
-# Latest free-tier Gemini & Gemma 4 models on Google AI Studio (in priority order)
+# Latest free-tier Gemini & Gemma 4 models on Google AI Studio (fast/reliable models first)
 DEFAULT_GEMINI_MODELS: List[str] = [
-    os.getenv("GEMINI_MODEL", "gemini-4-hydrogen"),
-    "gemini-3.5-flash-lite",
+    os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
     "gemma-4-31b-it",
     "gemini-flash-latest",
+    "gemini-4-hydrogen",
     "gemini-2.5-flash",
 ]
 
@@ -65,7 +65,7 @@ class AIService:
                 if try_search:
                     payload["tools"] = [{"googleSearch": {}}]
 
-                req_timeout = 12.0 if try_search else 18.0
+                req_timeout = 8.0 if try_search else 12.0
                 try:
                     with httpx.Client(timeout=req_timeout) as client:
                         response = client.post(url, headers=headers, json=payload)
@@ -412,17 +412,111 @@ We recommend the sanction of the following credit facilities for **{company}**'s
         """
 
         try:
-            logger.info(f"Sending autofill request to Gemini ({DEFAULT_GEMINI_MODELS[0]}) for: {company_name}")
-            txt = self._call_gemini(prompt, use_search=True, temperature=0.2, json_mode=True)
+            logger.info(f"Sending autofill request to AI ({DEFAULT_GEMINI_MODELS[0]}) for: {company_name}")
+            # Skip Google Search tool when live Screener.in data is already fetched to avoid 429/timeout latency
+            txt = self._call_gemini(prompt, use_search=not bool(screener_data), temperature=0.2, json_mode=True)
             if txt:
                 logger.info(f"Gemini raw response text length: {len(txt)}")
                 parsed = self._extract_json(txt)
                 if isinstance(parsed, dict) and parsed:
                     return parsed
+            if screener_data:
+                logger.warning("AI models unavailable; building structured autofill directly from Screener.in data")
+                return self._build_fallback_from_screener(company_name, user_prompt, screener_data)
             logger.error("All Gemini/Gemma models failed or returned empty JSON for autofill")
             return {}
         except Exception as e:
             logger.error(f"Gemini autofill API error: {e}")
+            if screener_data:
+                return self._build_fallback_from_screener(company_name, user_prompt, screener_data)
             return {}
+
+    @staticmethod
+    def _parse_cr(val: Any) -> float:
+        if val is None:
+            return 0.0
+        cleaned = str(val).replace(",", "").replace("₹", "").replace("%", "").strip()
+        try:
+            return float(cleaned)
+        except ValueError:
+            return 0.0
+
+    def _build_fallback_from_screener(
+        self, company_name: str, user_prompt: str, screener_data: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Builds structured credit proposal data directly from Screener.in when AI models are overloaded."""
+        pl = screener_data.get("profit_loss_cr", {})
+        pl_rows = pl.get("rows", {})
+        periods = pl.get("periods", [])
+        latest_p = periods[-1] if periods else ""
+        prev_p = periods[-2] if len(periods) >= 2 else latest_p
+
+        sales_row = pl_rows.get("Sales", pl_rows.get("Revenue", {}))
+        pat_row = pl_rows.get("Net Profit", {})
+        depr_row = pl_rows.get("Depreciation", {})
+
+        fy25_rev = self._parse_cr(sales_row.get(prev_p))
+        fy25_pat = self._parse_cr(pat_row.get(prev_p))
+        fy25_depr = self._parse_cr(depr_row.get(prev_p))
+        fy26_rev = self._parse_cr(sales_row.get(latest_p)) or fy25_rev
+        fy26_pat = self._parse_cr(pat_row.get(latest_p)) or fy25_pat
+        fy26_depr = self._parse_cr(depr_row.get(latest_p)) or fy25_depr
+
+        bs_rows = screener_data.get("balance_sheet_cr", {}).get("rows", {})
+        borrowings_row = bs_rows.get("Borrowings", {})
+        latest_bs_p = list(borrowings_row.keys())[-1] if borrowings_row else ""
+        existing_debt = self._parse_cr(borrowings_row.get(latest_bs_p))
+
+        sh_rows = screener_data.get("shareholding_pct", {}).get("rows", {})
+        prom_row = sh_rows.get("Promoters", {})
+        latest_sh_p = list(prom_row.keys())[-1] if prom_row else ""
+        prom_pct = self._parse_cr(prom_row.get(latest_sh_p))
+
+        return {
+            "company_name": screener_data.get("screener_name") or company_name,
+            "constitution": "Public Limited Company",
+            "industry": "Manufacturing",
+            "reg_number": "",
+            "inc_date": "",
+            "promoter_details": [
+                {
+                    "name": "Promoter & Promoter Group",
+                    "designation": "Promoter Group Holding",
+                    "age": 50,
+                    "equity_percentage": prom_pct,
+                    "net_worth": 0.0,
+                }
+            ],
+            "business_overview": screener_data.get("about") or f"Listed entity {company_name}.",
+            "market_share": "",
+            "major_customers": "",
+            "completed_projects": [],
+            "ongoing_projects": [],
+            "proposed_project_name": user_prompt or f"{company_name} Expansion Project",
+            "proposed_project_type": "Manufacturing",
+            "proposed_location": "India",
+            "proposed_capacity": "",
+            "land_cost": 0.0,
+            "civil_works": 0.0,
+            "plant_machinery": 0.0,
+            "contingency": 0.0,
+            "wc_margin": 0.0,
+            "total_cost": 0.0,
+            "promoter_equity": 0.0,
+            "proposed_term_loan": 0.0,
+            "subsidy_grant": 0.0,
+            "existing_loans": [{"lender": "Existing Borrowings (Screener)", "amount": existing_debt, "emi": 0.0}] if existing_debt else [],
+            "audited_fy25_revenue": fy25_rev,
+            "audited_fy25_pat": fy25_pat,
+            "audited_fy25_depr": fy25_depr,
+            "projected_fy26_revenue": fy26_rev,
+            "projected_fy26_pat": fy26_pat,
+            "projected_fy26_depr": fy26_depr,
+            "raw_material_risk": "",
+            "mitigation": "",
+            "primary_security": "",
+            "collateral_property": "",
+            "guarantees": "",
+        }
 
 ai_service = AIService()
