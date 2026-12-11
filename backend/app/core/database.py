@@ -7,6 +7,11 @@ db_url = settings.DATABASE_URL
 if db_url and db_url.startswith("postgres://"):
     db_url = db_url.replace("postgres://", "postgresql://", 1)
 
+# External Render PostgreSQL URLs require SSL
+if db_url and "render.com" in db_url and "sslmode=" not in db_url:
+    sep = "&" if "?" in db_url else "?"
+    db_url = f"{db_url}{sep}sslmode=require"
+
 # Ensure SQLAlchemy uses an installed PostgreSQL driver (psycopg v3 or psycopg2)
 if db_url and db_url.startswith("postgresql+psycopg://"):
     try:
