@@ -525,26 +525,104 @@ export default function NewReportWizard() {
           {/* Step 2: Promoters */}
           {step === 2 && (
             <div className="space-y-4">
-              <h4 className="font-bold text-xs text-brand-textSecondary">Promoters list linked to the company profile</h4>
+              <div className="flex items-center justify-between gap-3">
+                <h4 className="font-bold text-xs text-brand-textSecondary">Promoters list linked to the company profile</h4>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFormData({
+                      ...formData,
+                      promoter_details: [
+                        ...formData.promoter_details,
+                        { name: "", designation: "", age: 45, equity_percentage: 0, net_worth: 0 }
+                      ]
+                    })
+                  }
+                  className="px-3 py-1.5 bg-brand-primary text-white text-[11px] font-bold rounded-full hover:bg-brand-primaryHover transition-colors"
+                >
+                  + Add Promoter
+                </button>
+              </div>
               {formData.promoter_details.length === 0 ? (
                 <div className="p-4 border border-dashed border-brand-border rounded-xl text-center text-brand-textSecondary">
-                  No promoters registered. Go back to step 1 to select or create a promoter roster.
+                  No promoters registered. Click &quot;+ Add Promoter&quot; or use Gemini Autofill in Step 1.
                 </div>
               ) : (
                 <div className="space-y-3">
                   {formData.promoter_details.map((p, idx) => {
                     const nw = Number(p.net_worth) || 0;
                     const nwCrores = nw >= 100000 ? nw / 10000000 : nw;
+                    const updatePromoter = (field: string, val: any) => {
+                      const updated = [...formData.promoter_details];
+                      updated[idx] = { ...updated[idx], [field]: val };
+                      setFormData({ ...formData, promoter_details: updated });
+                    };
                     return (
-                      <div key={idx} className="p-3 border border-brand-border rounded-xl bg-brand-surface/40 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
-                        <div>
-                          <p className="font-bold text-brand-textPrimary">
-                            {p.name}
-                            {p.designation ? <span className="ml-2 text-[10px] font-medium text-brand-textSecondary">({p.designation})</span> : null}
-                          </p>
-                          <span className="text-[10px] text-brand-textSecondary">Age: {p.age ?? "N/A"} | Shares: {p.equity_percentage ?? 0}%</span>
+                      <div key={idx} className="p-3 border border-brand-border rounded-xl bg-brand-surface/40 space-y-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[10px] font-bold text-brand-textSecondary mb-1">Promoter Name</label>
+                            <input
+                              type="text"
+                              value={p.name || ""}
+                              onChange={(e) => updatePromoter("name", e.target.value)}
+                              className="w-full p-2 border border-brand-border rounded-lg bg-white text-xs outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-brand-textSecondary mb-1">Designation</label>
+                            <input
+                              type="text"
+                              value={p.designation || ""}
+                              onChange={(e) => updatePromoter("designation", e.target.value)}
+                              placeholder="e.g. Managing Director"
+                              className="w-full p-2 border border-brand-border rounded-lg bg-white text-xs outline-none"
+                            />
+                          </div>
                         </div>
-                        <span className="font-mono font-bold text-brand-primary">Rs. {nwCrores.toFixed(2)} Cr Net Worth</span>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-end">
+                          <div>
+                            <label className="block text-[10px] font-bold text-brand-textSecondary mb-1">Age</label>
+                            <input
+                              type="number"
+                              value={p.age ?? ""}
+                              onChange={(e) => updatePromoter("age", Number(e.target.value) || 0)}
+                              className="w-full p-2 border border-brand-border rounded-lg bg-white text-xs outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-brand-textSecondary mb-1">Shares (%)</label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              value={p.equity_percentage ?? 0}
+                              onChange={(e) => updatePromoter("equity_percentage", Number(e.target.value) || 0)}
+                              className="w-full p-2 border border-brand-border rounded-lg bg-white text-xs outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-brand-textSecondary mb-1">Net Worth (Cr. Rs.)</label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              value={nwCrores}
+                              onChange={(e) => updatePromoter("net_worth", Number(e.target.value) || 0)}
+                              className="w-full p-2 border border-brand-border rounded-lg bg-white text-xs font-mono outline-none"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFormData({
+                                ...formData,
+                                promoter_details: formData.promoter_details.filter((_, i) => i !== idx)
+                              })
+                            }
+                            className="px-3 py-2 border border-red-200 text-red-600 hover:bg-red-50 rounded-lg text-[11px] font-bold transition-colors"
+                          >
+                            Remove
+                          </button>
+                        </div>
                       </div>
                     );
                   })}

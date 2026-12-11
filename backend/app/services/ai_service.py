@@ -317,8 +317,9 @@ We recommend the sanction of the following credit facilities for **{company}**'s
         {screener_block}
         IMPORTANT INSTRUCTIONS:
         1. Provide the latest available corporate registration (CIN), incorporation date, ALL key promoters/founders/managing directors and major promoter-group shareholders (include every key promoter, not just one), latest revenue, net profit (PAT), depreciation, debt, and recent/ongoing projects as of {current_year}. If LIVE SCREENER.IN DATA is provided above, treat its Sales, Net Profit, Depreciation, Borrowings, and Shareholding figures (already in Rs. Crores) as the primary ground truth.
-        2. ALL monetary numeric fields (including each promoter's `net_worth`) MUST be expressed in **Crores INR** (e.g. if revenue is Rs. 150 Crores, write 150.0; do NOT write raw Rupees like 1500000000).
-        3. Populate BOTH the company profile fields AND the financial statement fields (`audited_fy25_revenue`, `audited_fy25_pat`, `audited_fy25_depr`, `projected_fy26_revenue`, `projected_fy26_pat`, `projected_fy26_depr`).
+        2. For `promoter_details`: list ALL actual key promoters/directors/founders accurately. Do NOT assign the entire aggregate Promoter Group shareholding % from Screener to a single individual unless they are the sole promoter; if shareholding is held across promoter-group entities/family members, list each key promoter with their actual individual shareholding % (or 0.0 if unknown) and include a `"Promoter Group Entities"` entry for the remaining promoter holding so the sum is accurate.
+        3. ALL monetary numeric fields (including each promoter's `net_worth`) MUST be expressed in **Crores INR** (e.g. if revenue is Rs. 150 Crores, write 150.0; do NOT write raw Rupees like 1500000000).
+        4. Populate BOTH the company profile fields AND the financial statement fields (`audited_fy25_revenue`, `audited_fy25_pat`, `audited_fy25_depr`, `projected_fy26_revenue`, `projected_fy26_pat`, `projected_fy26_depr`).
         
         Generate a complete credit proposal JSON object matching this exact structure:
         {{
