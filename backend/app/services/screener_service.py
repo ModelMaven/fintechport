@@ -1,10 +1,12 @@
 import html as html_lib
+import json
 import logging
 import os
 import re
 from html.parser import HTMLParser
 from typing import Any, Dict, List, Optional
 import httpx
+from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -208,34 +210,62 @@ def fetch_web_search_context(company_name: str, user_prompt: str = "", include_f
     results: List[Dict[str, str]] = []
 
     # 1. Live Google/Web Search via Serper.dev or Tavily (if API key configured)
-    serper_key = os.getenv("SERPER_API_KEY", "").strip()
-    tavily_key = os.getenv("TAVILY_API_KEY", "").strip()
+    serper_key = (settings.SERPER_API_KEY or os.getenv("SERPER_API_KEY", "")).strip()
+    tavily_key = (settings.TAVILY_API_KEY or os.getenv("TAVILY_API_KEY", "")).strip()
     # Strip legal suffixes and avoid strict quotes so 'Advanced Systek Pvt Ltd' matches 'Advanced Sys-Tek Limited'
     core_name = re.sub(r"\b(Pvt\.?|Private|Ltd\.?|Limited|LLP)\b", "", company_name, flags=re.IGNORECASE).strip()
     core_name = re.sub(r"\s+", " ", core_name) or company_name
-    search_query = (
-        f"{core_name} promoters directors CIN shareholding revenue profit India"
-        if include_financials
-        else f"{core_name} promoters board of directors shareholding India"
-    )
+
+    queries = [
+        f"{core_name} promoters board of directors shareholding India",
+    ]
+    if include_financials:
+        queries.append(f"{core_name} CIN revenue profit financial India")
 
     if serper_key:
         try:
+            seen_links = set()
             with httpx.Client(timeout=8.0) as client:
-                r = client.post(
-                    "https://google.serper.dev/search",
-                    headers={"X-API-KEY": serper_key, "Content-Type": "application/json"},
-                    json={"q": search_query, "gl": "in", "num": 8},
-                )
-                if r.status_code == 200:
-                    for item in r.json().get("organic", [])[:8]:
-                        results.append(
-                            {
-                                "source": item.get("link", "google"),
-                                "title": item.get("title", ""),
-                                "snippet": item.get("snippet", ""),
-                            }
-                        )
+                for q in queries:
+                    r = client.post(
+                        "https://google.serper.dev/search",
+                        headers={"X-API-KEY": serper_key, "Content-Type": "application/json"},
+                        json={"q": q, "gl": "in", "num": 6},
+                    )
+                    if r.status_code == 200:
+                        data = r.json()
+                        kg = data.get("knowledgeGraph")
+                        if isinstance(kg, dict) and kg.get("title"):
+                            results.append(
+                                {
+                                    "source": "google_kg",
+                                    "title": kg.get("title", ""),
+                                    "snippet": json.dumps(kg.get("attributes", kg.get("description", ""))),
+                                }
+                            )
+                        ab = data.get("answerBox")
+                        if isinstance(ab, dict) and (ab.get("snippet") or ab.get("answer")):
+                            results.append(
+                                {
+                                    "source": "google_answer",
+                                    "title": ab.get("title", ""),
+                                    "snippet": ab.get("snippet") or ab.get("answer", ""),
+                                }
+                            )
+                        for item in data.get("organic", [])[:5]:
+                            link = item.get("link", "google")
+                            if link not in seen_links:
+                                seen_links.add(link)
+                                results.append(
+                                    {
+                                        "source": link,
+                                        "title": item.get("title", ""),
+                                        "snippet": item.get("snippet", ""),
+                                    }
+                                )
+                    else:
+                        logger.warning(f"Serper API returned {r.status_code}: {r.text[:200]}")
+            logger.info(f"Serper returned {len(results)} search items for {company_name}")
         except Exception as e:
             logger.warning(f"Serper search failed for {company_name}: {e}")
     elif tavily_key:
@@ -243,7 +273,7 @@ def fetch_web_search_context(company_name: str, user_prompt: str = "", include_f
             with httpx.Client(timeout=8.0) as client:
                 r = client.post(
                     "https://api.tavily.com/search",
-                    json={"api_key": tavily_key, "query": search_query, "max_results": 8},
+                    json={"api_key": tavily_key, "query": " ".join(queries), "max_results": 8},
                 )
                 if r.status_code == 200:
                     for item in r.json().get("results", [])[:8]:
