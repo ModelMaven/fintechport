@@ -20,6 +20,45 @@ import {
 } from "lucide-react";
 
 export default function ReportPreviewPage() {
+  const formatMarkdownToHtml = (raw?: string): string => {
+    if (!raw) return "";
+    const escapeHtml = (s: string) =>
+      s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+    const formatInline = (line: string) =>
+      escapeHtml(line)
+        .replace(/\*\*(.+?)\*\*/g, '<strong class="font-bold text-brand-textPrimary">$1</strong>')
+        .replace(/\*([^*\n]+?)\*/g, '<em class="italic">$1</em>')
+        .replace(/\*/g, "");
+
+    const lines = raw.split(/\r?\n/);
+    const out: string[] = [];
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) {
+        out.push('<div class="h-2"></div>');
+        continue;
+      }
+      const headingMatch = trimmed.match(/^#{1,6}\s*(.+)$/);
+      if (headingMatch) {
+        out.push(
+          `<h3 class="font-bold text-brand-textPrimary text-xs mt-3 mb-1">${formatInline(headingMatch[1].replace(/#/g, "").trim())}</h3>`
+        );
+        continue;
+      }
+      const bulletMatch = trimmed.match(/^[-*•]\s+(.+)$/);
+      if (bulletMatch) {
+        out.push(
+          `<div class="pl-3 flex items-start gap-1.5 my-0.5"><span class="text-brand-primary font-bold">•</span><span>${formatInline(bulletMatch[1])}</span></div>`
+        );
+        continue;
+      }
+      out.push(`<p class="my-1">${formatInline(trimmed)}</p>`);
+    }
+    return out.join("");
+  };
+
   const params = useParams();
   const router = useRouter();
   const reportId = params.id as string;
@@ -546,7 +585,7 @@ export default function ReportPreviewPage() {
                     className="w-full p-3 border border-brand-border rounded-lg bg-brand-surface outline-none leading-relaxed text-xs"
                   />
                 ) : (
-                  <div className="whitespace-pre-line leading-relaxed text-brand-textSecondary text-[11px]" dangerouslySetInnerHTML={{ __html: reportData.executive_summary }} />
+                  <div className="leading-relaxed text-brand-textSecondary text-[11px]" dangerouslySetInnerHTML={{ __html: formatMarkdownToHtml(reportData.executive_summary) }} />
                 )}
               </div>
 
@@ -633,7 +672,7 @@ export default function ReportPreviewPage() {
                       </div>
                     )}
 
-                    <div className="whitespace-pre-line leading-relaxed text-brand-textSecondary text-[11px]" dangerouslySetInnerHTML={{ __html: reportData.borrower_profile }} />
+                    <div className="leading-relaxed text-brand-textSecondary text-[11px]" dangerouslySetInnerHTML={{ __html: formatMarkdownToHtml(reportData.borrower_profile) }} />
                   </div>
                 )}
               </div>
@@ -660,7 +699,7 @@ export default function ReportPreviewPage() {
                     className="w-full p-3 border border-brand-border rounded-lg bg-brand-surface outline-none leading-relaxed text-xs"
                   />
                 ) : (
-                  <div className="whitespace-pre-line leading-relaxed text-brand-textSecondary text-[11px]" dangerouslySetInnerHTML={{ __html: reportData.industry_analysis }} />
+                  <div className="leading-relaxed text-brand-textSecondary text-[11px]" dangerouslySetInnerHTML={{ __html: formatMarkdownToHtml(reportData.industry_analysis) }} />
                 )}
               </div>
 
@@ -686,7 +725,7 @@ export default function ReportPreviewPage() {
                     className="w-full p-3 border border-brand-border rounded-lg bg-brand-surface outline-none leading-relaxed text-xs"
                   />
                 ) : (
-                  <div className="whitespace-pre-line leading-relaxed text-brand-textSecondary text-[11px]" dangerouslySetInnerHTML={{ __html: reportData.swot_analysis }} />
+                  <div className="leading-relaxed text-brand-textSecondary text-[11px]" dangerouslySetInnerHTML={{ __html: formatMarkdownToHtml(reportData.swot_analysis) }} />
                 )}
               </div>
 
@@ -756,7 +795,7 @@ export default function ReportPreviewPage() {
                         </table>
                       </div>
                     )}
-                    <div className="whitespace-pre-line leading-relaxed text-brand-textSecondary text-[11px]" dangerouslySetInnerHTML={{ __html: reportData.project_feasibility }} />
+                    <div className="leading-relaxed text-brand-textSecondary text-[11px]" dangerouslySetInnerHTML={{ __html: formatMarkdownToHtml(reportData.project_feasibility) }} />
                   </div>
                 )}
               </div>
@@ -876,7 +915,7 @@ export default function ReportPreviewPage() {
                     className="w-full p-3 border border-brand-border rounded-lg bg-brand-surface outline-none leading-relaxed text-xs"
                   />
                 ) : (
-                  <div className="whitespace-pre-line leading-relaxed text-brand-textSecondary text-[11px]" dangerouslySetInnerHTML={{ __html: reportData.risk_analysis }} />
+                  <div className="leading-relaxed text-brand-textSecondary text-[11px]" dangerouslySetInnerHTML={{ __html: formatMarkdownToHtml(reportData.risk_analysis) }} />
                 )}
               </div>
 
@@ -902,7 +941,7 @@ export default function ReportPreviewPage() {
                     className="w-full p-3 border border-brand-border rounded-lg bg-brand-surface outline-none leading-relaxed text-xs"
                   />
                 ) : (
-                  <div className="whitespace-pre-line leading-relaxed text-brand-textSecondary text-[11px]" dangerouslySetInnerHTML={{ __html: reportData.recommendation }} />
+                  <div className="leading-relaxed text-brand-textSecondary text-[11px]" dangerouslySetInnerHTML={{ __html: formatMarkdownToHtml(reportData.recommendation) }} />
                 )}
               </div>
             </div>

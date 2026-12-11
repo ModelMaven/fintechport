@@ -1,4 +1,5 @@
 import os
+import re
 from io import BytesIO
 from typing import Dict, Any, List
 from xml.sax.saxutils import escape as xml_escape
@@ -33,7 +34,62 @@ def _fmt_cr(val: Any) -> str:
 
 
 def _safe_pdf_text(text: Any) -> str:
-    return xml_escape(str(text or "")).replace("\n", "<br/>")
+    escaped = xml_escape(str(text or ""))
+    escaped = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escaped)
+    escaped = re.sub(r"\*([^*\n]+?)\*", r"<i>\1</i>", escaped)
+    escaped = escaped.replace("*", "")
+    return escaped.replace("\n", "<br/>")
+
+
+def _add_formatted_docx(doc: DocxDocument, raw: Any) -> None:
+    """Renders markdown headings, bold/italic spans, and bullets cleanly in DOCX without raw # or *."""
+    text = str(raw or "")
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        h_match = re.match(r"^#{1,6}\s*(.+)$", stripped)
+        if h_match:
+            heading_txt = re.sub(r"[#*]", "", h_match.group(1)).strip()
+            p = doc.add_paragraph()
+            run = p.add_run(heading_txt)
+            run.bold = True
+            run.font.size = Pt(12)
+            continue
+
+        b_match = re.match(r"^[-*•]\s+(.+)$", stripped)
+        p = doc.add_paragraph(style="List Bullet" if b_match else None)
+        content = b_match.group(1) if b_match else stripped
+
+        # Split by **bold** tokens
+        tokens = re.split(r"(\*\*.+?\*\*)", content)
+        for tok in tokens:
+            if not tok:
+                continue
+            if tok.startswith("**") and tok.endswith("**") and len(tok) > 4:
+                r = p.add_run(tok[2:-2].replace("*", ""))
+                r.bold = True
+            else:
+                p.add_run(tok.replace("*", ""))
+
+
+def _add_formatted_pdf(story: List[Any], raw: Any, styles: Any) -> None:
+    """Renders markdown headings, bold/italic spans, and bullets cleanly in PDF without raw # or *."""
+    text = str(raw or "")
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        h_match = re.match(r"^#{1,6}\s*(.+)$", stripped)
+        if h_match:
+            heading_txt = xml_escape(re.sub(r"[#*]", "", h_match.group(1)).strip())
+            story.append(Paragraph(f"<b>{heading_txt}</b>", styles['SubHeading']))
+            continue
+        b_match = re.match(r"^[-*•]\s+(.+)$", stripped)
+        if b_match:
+            story.append(Paragraph(f"• {_safe_pdf_text(b_match.group(1))}", styles['ReportBody']))
+            continue
+        story.append(Paragraph(_safe_pdf_text(stripped), styles['ReportBody']))
 
 
 class DocumentGeneratorService:
@@ -83,7 +139,7 @@ class DocumentGeneratorService:
         # Section 1: Executive Summary
         h1 = doc.add_heading('1. Executive Summary', level=1)
         h1.runs[0].font.color.rgb = primary_color
-        doc.add_paragraph(data.get("executive_summary", "This report details the project feasibility..."))
+        _add_formatted_docx(doc, data.get("executive_summary", "This report details the project feasibility..."))
 
         # Section 2: Borrower & Promoter Profile (Tabular + Narrative)
         h2 = doc.add_heading('2. Borrower & Promoter Profile', level=1)
@@ -118,7 +174,7 @@ class DocumentGeneratorService:
                 rc[4].text = f"{float(eq):.2f}%" if eq else "—"
                 rc[5].text = _fmt_nw_cr(p.get("net_worth"))
 
-        doc.add_paragraph(data.get("borrower_profile", "The borrower exhibits high credit score..."))
+        _add_formatted_docx(doc, data.get("borrower_profile", "The borrower exhibits high credit score..."))
 
         # Project & Cost Summary Table
         project = data.get("project_details") or {}
@@ -143,7 +199,7 @@ class DocumentGeneratorService:
                 ])
             DocumentGeneratorService._add_docx_kv_table(doc, proj_rows)
             if data.get("project_feasibility"):
-                doc.add_paragraph(data.get("project_feasibility", ""))
+                _add_formatted_docx(doc, data.get("project_feasibility", ""))
 
         # Section 4: Financial Statements Table
         h3 = doc.add_heading('4. Financial Statements & Ratio Analysis', level=1)
@@ -271,7 +327,7 @@ class DocumentGeneratorService:
 
         # Section 1: Executive Summary
         story.append(Paragraph("1. Executive Summary", styles['SectionHeading']))
-        story.append(Paragraph(_safe_pdf_text(data.get("executive_summary", "Detailed summaries of proposed project plans and finances.")), styles['ReportBody']))
+        _add_formatted_pdf(story, data.get("executive_summary", "Detailed summaries of proposed project plans and finances."), styles)
         story.append(Spacer(1, 12))
 
         # Section 2: Borrower & Promoter Profile (Tabular + Narrative)
@@ -307,7 +363,7 @@ class DocumentGeneratorService:
             story.append(DocumentGeneratorService._pdf_table(prom_rows, [24, 136, 135, 35, 65, 105]))
             story.append(Spacer(1, 10))
 
-        story.append(Paragraph(_safe_pdf_text(data.get("borrower_profile", "Detailed promoter backings, incorporation status, and management profiles.")), styles['ReportBody']))
+        _add_formatted_pdf(story, data.get("borrower_profile", "Detailed promoter backings, incorporation status, and management profiles."), styles)
         story.append(Spacer(1, 12))
 
         # Section 3: Project & Cost Summary Table
@@ -334,7 +390,7 @@ class DocumentGeneratorService:
             story.append(DocumentGeneratorService._pdf_table(proj_rows, [170, 330]))
             story.append(Spacer(1, 10))
             if data.get("project_feasibility"):
-                story.append(Paragraph(_safe_pdf_text(data.get("project_feasibility")), styles['ReportBody']))
+                _add_formatted_pdf(story, data.get("project_feasibility"), styles)
                 story.append(Spacer(1, 10))
 
         # Financial Data Table
