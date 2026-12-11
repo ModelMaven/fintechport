@@ -33,8 +33,13 @@ def _fmt_cr(val: Any) -> str:
     return f"Rs. {num:,.2f} Cr"
 
 
+def _normalize_rupee_pdf(text: Any) -> str:
+    # ReportLab's built-in Helvetica font lacks the U+20B9 (₹) glyph and renders a broken box
+    return re.sub(r"₹\s*", "Rs. ", str(text or ""))
+
+
 def _safe_pdf_text(text: Any) -> str:
-    escaped = xml_escape(str(text or ""))
+    escaped = xml_escape(_normalize_rupee_pdf(text))
     escaped = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escaped)
     escaped = re.sub(r"\*([^*\n]+?)\*", r"<i>\1</i>", escaped)
     escaped = escaped.replace("*", "")
@@ -268,7 +273,8 @@ class DocumentGeneratorService:
 
     @staticmethod
     def _pdf_table(table_data: List[List[str]], col_widths: List[int]) -> Table:
-        t = Table(table_data, colWidths=col_widths)
+        cleaned_rows = [[_normalize_rupee_pdf(cell) for cell in row] for row in table_data]
+        t = Table(cleaned_rows, colWidths=col_widths)
         t.setStyle(TableStyle([
             ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#0052FF')),
             ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
