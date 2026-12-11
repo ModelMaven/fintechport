@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     CLERK_API_KEY: str = os.getenv("CLERK_API_KEY", "mock_clerk_key")
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "mock_openai_key")
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
+    SERPER_API_KEY: str = os.getenv("SERPER_API_KEY", "")
+    TAVILY_API_KEY: str = os.getenv("TAVILY_API_KEY", "")
     GOOGLE_DOC_AI_KEY: str = os.getenv("GOOGLE_DOC_AI_KEY", "mock_doc_ai_key")
 
     class Config:

@@ -1,5 +1,6 @@
 import html as html_lib
 import logging
+import os
 import re
 from html.parser import HTMLParser
 from typing import Any, Dict, List, Optional
@@ -102,6 +103,12 @@ def _parse_first_table(section_html: str) -> Dict[str, Any]:
     return {"periods": selected_headers, "rows": data}
 
 
+def _normalize_company_name(company_name: str) -> str:
+    """Fixes missing spaces before Pvt/Ltd/Limited (e.g. 'Sys-TekPvt.' -> 'Sys-Tek Pvt.')."""
+    name = re.sub(r"([a-zA-Z0-9])(Pvt\.?|Private|Ltd\.?|Limited|LLP)\b", r"\1 \2", company_name.strip())
+    return re.sub(r"\s+", " ", name).strip()
+
+
 def fetch_screener_data(company_name: str) -> Optional[Dict[str, Any]]:
     """
     Searches Screener.in for a listed Indian company and extracts its live
@@ -110,6 +117,7 @@ def fetch_screener_data(company_name: str) -> Optional[Dict[str, Any]]:
     """
     if not company_name or not company_name.strip():
         return None
+    company_name = _normalize_company_name(company_name)
 
     try:
         with httpx.Client(headers=SCREENER_HEADERS, timeout=8.0, follow_redirects=True) as client:
@@ -189,13 +197,64 @@ def fetch_screener_data(company_name: str) -> Optional[Dict[str, Any]]:
 
 def fetch_web_search_context(company_name: str, user_prompt: str = "", include_financials: bool = True) -> List[Dict[str, str]]:
     """
-    Fetches verified company profile, founders, key people/directors, and financial
-    summary from Wikipedia's official public JSON API (zero bot-gate).
+    Fetches verified company profile, founders, promoters/directors, and financial
+    summary from live web search (Serper/Tavily if configured) and Wikipedia's
+    official public JSON API.
     """
     if not company_name or not company_name.strip():
         return []
 
+    company_name = _normalize_company_name(company_name)
     results: List[Dict[str, str]] = []
+
+    # 1. Live Google/Web Search via Serper.dev or Tavily (if API key configured)
+    serper_key = os.getenv("SERPER_API_KEY", "").strip()
+    tavily_key = os.getenv("TAVILY_API_KEY", "").strip()
+    search_query = (
+        f'"{company_name}" promoters directors CIN shareholding revenue profit India'
+        if include_financials
+        else f'"{company_name}" promoters board of directors shareholding India'
+    )
+
+    if serper_key:
+        try:
+            with httpx.Client(timeout=8.0) as client:
+                r = client.post(
+                    "https://google.serper.dev/search",
+                    headers={"X-API-KEY": serper_key, "Content-Type": "application/json"},
+                    json={"q": search_query, "gl": "in", "num": 8},
+                )
+                if r.status_code == 200:
+                    for item in r.json().get("organic", [])[:8]:
+                        results.append(
+                            {
+                                "source": item.get("link", "google"),
+                                "title": item.get("title", ""),
+                                "snippet": item.get("snippet", ""),
+                            }
+                        )
+        except Exception as e:
+            logger.warning(f"Serper search failed for {company_name}: {e}")
+    elif tavily_key:
+        try:
+            with httpx.Client(timeout=8.0) as client:
+                r = client.post(
+                    "https://api.tavily.com/search",
+                    json={"api_key": tavily_key, "query": search_query, "max_results": 8},
+                )
+                if r.status_code == 200:
+                    for item in r.json().get("results", [])[:8]:
+                        results.append(
+                            {
+                                "source": item.get("url", "tavily"),
+                                "title": item.get("title", ""),
+                                "snippet": (item.get("content") or "")[:600],
+                            }
+                        )
+        except Exception as e:
+            logger.warning(f"Tavily search failed for {company_name}: {e}")
+
+    # 2. Wikipedia Official API (always free, zero bot-gate)
     wiki_headers = {"User-Agent": "LoanCraftAI/1.0 (https://loancraftai.vercel.app)"}
 
     try:
