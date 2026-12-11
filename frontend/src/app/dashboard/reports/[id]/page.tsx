@@ -572,7 +572,69 @@ export default function ReportPreviewPage() {
                     className="w-full p-3 border border-brand-border rounded-lg bg-brand-surface outline-none leading-relaxed text-xs"
                   />
                 ) : (
-                  <div className="whitespace-pre-line leading-relaxed text-brand-textSecondary text-[11px]" dangerouslySetInnerHTML={{ __html: reportData.borrower_profile }} />
+                  <div className="space-y-5">
+                    {reportData.borrower_details && (
+                      <div className="overflow-x-auto">
+                        <h3 className="text-[11px] font-bold text-brand-textPrimary uppercase tracking-wider mb-2">Company &amp; Entity Details</h3>
+                        <table className="w-full text-left text-xs border border-brand-border">
+                          <tbody className="divide-y divide-brand-border text-brand-textSecondary">
+                            <tr>
+                              <th className="p-2.5 bg-brand-surface text-brand-textPrimary font-bold w-48">Company Name</th>
+                              <td className="p-2.5 font-semibold text-brand-textPrimary">{reportData.borrower_details.company_name || "—"}</td>
+                              <th className="p-2.5 bg-brand-surface text-brand-textPrimary font-bold w-40">Constitution</th>
+                              <td className="p-2.5">{reportData.borrower_details.constitution || "—"}</td>
+                            </tr>
+                            <tr>
+                              <th className="p-2.5 bg-brand-surface text-brand-textPrimary font-bold">Industry Sector</th>
+                              <td className="p-2.5">{reportData.borrower_details.industry || "—"}</td>
+                              <th className="p-2.5 bg-brand-surface text-brand-textPrimary font-bold">Registration / CIN</th>
+                              <td className="p-2.5 font-mono">{reportData.borrower_details.registration_number || "—"}</td>
+                            </tr>
+                            <tr>
+                              <th className="p-2.5 bg-brand-surface text-brand-textPrimary font-bold">Incorporation Date</th>
+                              <td className="p-2.5 font-mono" colSpan={3}>{reportData.borrower_details.date_of_incorporation || "—"}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {Array.isArray(reportData.borrower_details?.promoter_details) && reportData.borrower_details.promoter_details.length > 0 && (
+                      <div className="overflow-x-auto">
+                        <h3 className="text-[11px] font-bold text-brand-textPrimary uppercase tracking-wider mb-2">Promoter &amp; Management Details</h3>
+                        <table className="w-full text-left text-xs border border-brand-border">
+                          <thead>
+                            <tr className="bg-brand-surface text-brand-textPrimary border-b border-brand-border font-bold">
+                              <th className="p-2.5 w-10">#</th>
+                              <th className="p-2.5">Promoter / Director Name</th>
+                              <th className="p-2.5">Designation</th>
+                              <th className="p-2.5 text-right">Age</th>
+                              <th className="p-2.5 text-right">Shareholding</th>
+                              <th className="p-2.5 text-right">Net Worth (Cr. Rs.)</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-brand-border text-brand-textSecondary">
+                            {reportData.borrower_details.promoter_details.map((p: any, idx: number) => {
+                              const nw = Number(p.net_worth) || 0;
+                              const nwCr = nw >= 100000 ? nw / 10000000 : nw;
+                              return (
+                                <tr key={idx}>
+                                  <td className="p-2.5 font-mono">{idx + 1}</td>
+                                  <td className="p-2.5 font-bold text-brand-textPrimary">{p.name || "—"}</td>
+                                  <td className="p-2.5">{p.designation || "Promoter"}</td>
+                                  <td className="p-2.5 text-right font-mono">{p.age ? p.age : "—"}</td>
+                                  <td className="p-2.5 text-right font-mono">{p.equity_percentage ? `${Number(p.equity_percentage).toFixed(2)}%` : "—"}</td>
+                                  <td className="p-2.5 text-right font-mono">{nwCr > 0 ? `Rs. ${nwCr.toFixed(2)} Cr` : "—"}</td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    <div className="whitespace-pre-line leading-relaxed text-brand-textSecondary text-[11px]" dangerouslySetInnerHTML={{ __html: reportData.borrower_profile }} />
+                  </div>
                 )}
               </div>
 
@@ -650,7 +712,52 @@ export default function ReportPreviewPage() {
                     className="w-full p-3 border border-brand-border rounded-lg bg-brand-surface outline-none leading-relaxed text-xs"
                   />
                 ) : (
-                  <div className="whitespace-pre-line leading-relaxed text-brand-textSecondary text-[11px]" dangerouslySetInnerHTML={{ __html: reportData.project_feasibility }} />
+                  <div className="space-y-5">
+                    {reportData.project_details && (
+                      <div className="overflow-x-auto">
+                        <h3 className="text-[11px] font-bold text-brand-textPrimary uppercase tracking-wider mb-2">Project &amp; Cost Summary</h3>
+                        <table className="w-full text-left text-xs border border-brand-border">
+                          <tbody className="divide-y divide-brand-border text-brand-textSecondary">
+                            <tr>
+                              <th className="p-2.5 bg-brand-surface text-brand-textPrimary font-bold w-48">Project Name</th>
+                              <td className="p-2.5 font-semibold text-brand-textPrimary">{reportData.project_details.project_name || "—"}</td>
+                              <th className="p-2.5 bg-brand-surface text-brand-textPrimary font-bold w-40">Project Type</th>
+                              <td className="p-2.5">{reportData.project_details.project_type || "—"}</td>
+                            </tr>
+                            <tr>
+                              <th className="p-2.5 bg-brand-surface text-brand-textPrimary font-bold">Location</th>
+                              <td className="p-2.5">{reportData.project_details.location || "—"}</td>
+                              <th className="p-2.5 bg-brand-surface text-brand-textPrimary font-bold">Status</th>
+                              <td className="p-2.5">{reportData.project_details.status || "—"}</td>
+                            </tr>
+                            {reportData.project_details.technical_details && (
+                              <>
+                                <tr>
+                                  <th className="p-2.5 bg-brand-surface text-brand-textPrimary font-bold">Land Cost</th>
+                                  <td className="p-2.5 font-mono">Rs. {Number(reportData.project_details.technical_details.land_cost || 0).toFixed(2)} Cr</td>
+                                  <th className="p-2.5 bg-brand-surface text-brand-textPrimary font-bold">Civil Works</th>
+                                  <td className="p-2.5 font-mono">Rs. {Number(reportData.project_details.technical_details.civil_works || 0).toFixed(2)} Cr</td>
+                                </tr>
+                                <tr>
+                                  <th className="p-2.5 bg-brand-surface text-brand-textPrimary font-bold">Plant &amp; Machinery</th>
+                                  <td className="p-2.5 font-mono">Rs. {Number(reportData.project_details.technical_details.plant_machinery || 0).toFixed(2)} Cr</td>
+                                  <th className="p-2.5 bg-brand-surface text-brand-textPrimary font-bold">Total Project Cost</th>
+                                  <td className="p-2.5 font-mono font-bold text-brand-textPrimary">Rs. {Number(reportData.project_details.technical_details.total_cost || 0).toFixed(2)} Cr</td>
+                                </tr>
+                                <tr>
+                                  <th className="p-2.5 bg-brand-surface text-brand-textPrimary font-bold">Promoter Equity</th>
+                                  <td className="p-2.5 font-mono">Rs. {Number(reportData.project_details.technical_details.promoter_equity || 0).toFixed(2)} Cr</td>
+                                  <th className="p-2.5 bg-brand-surface text-brand-textPrimary font-bold">Proposed Term Loan</th>
+                                  <td className="p-2.5 font-mono font-bold text-brand-primary">Rs. {Number(reportData.project_details.technical_details.term_loan || 0).toFixed(2)} Cr</td>
+                                </tr>
+                              </>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                    <div className="whitespace-pre-line leading-relaxed text-brand-textSecondary text-[11px]" dangerouslySetInnerHTML={{ __html: reportData.project_feasibility }} />
+                  </div>
                 )}
               </div>
 
