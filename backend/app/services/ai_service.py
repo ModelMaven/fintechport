@@ -5,7 +5,7 @@ import httpx
 from datetime import datetime
 from typing import Dict, Any, Optional, List
 from app.core.config import settings
-from app.services.screener_service import fetch_screener_data
+from app.services.screener_service import fetch_screener_data, fetch_web_search_context
 
 logger = logging.getLogger(__name__)
 
@@ -302,12 +302,19 @@ We recommend the sanction of the following credit facilities for **{company}**'s
         current_date = datetime.now().strftime("%Y-%m-%d")
 
         screener_data = fetch_screener_data(company_name)
+        web_snippets = fetch_web_search_context(company_name, user_prompt) if not screener_data else []
         screener_block = ""
         if screener_data:
             logger.info(f"Fetched live Screener.in data for {company_name}: {screener_data.get('screener_url')}")
             screener_block = f"""
         LIVE SCREENER.IN DATA (Authoritative latest figures in Rs. Crores — use these exact numbers for historical/TTM revenue, net profit, depreciation, borrowings, and promoter shareholding %):
         {json.dumps(screener_data, indent=2)}
+        """
+        elif web_snippets:
+            logger.info(f"Company not on Screener.in; fetched {len(web_snippets)} live web search snippets for {company_name}")
+            screener_block = f"""
+        LIVE INTERNET SEARCH RESULTS (Use these verified web snippets for CIN, directors/promoters, business profile, and latest financials):
+        {json.dumps(web_snippets, indent=2)}
         """
 
         prompt = f"""
@@ -414,8 +421,9 @@ We recommend the sanction of the following credit facilities for **{company}**'s
 
         try:
             logger.info(f"Sending autofill request to AI ({DEFAULT_GEMINI_MODELS[0]}) for: {company_name}")
-            # Skip Google Search tool when live Screener.in data is already fetched to avoid 429/timeout latency
-            txt = self._call_gemini(prompt, use_search=not bool(screener_data), temperature=0.2, json_mode=True)
+            # Skip Gemini's googleSearch tool whenever live Screener.in or DuckDuckGo web data was already fetched
+            has_live_context = bool(screener_data or web_snippets)
+            txt = self._call_gemini(prompt, use_search=not has_live_context, temperature=0.2, json_mode=True)
             if txt:
                 logger.info(f"Gemini raw response text length: {len(txt)}")
                 parsed = self._extract_json(txt)

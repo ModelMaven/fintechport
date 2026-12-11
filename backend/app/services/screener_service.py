@@ -1,3 +1,4 @@
+import html as html_lib
 import logging
 import re
 from html.parser import HTMLParser
@@ -184,3 +185,41 @@ def fetch_screener_data(company_name: str) -> Optional[Dict[str, Any]]:
     except Exception as e:
         logger.warning(f"Screener.in fetch failed for {company_name}: {e}")
         return None
+
+
+def fetch_web_search_context(company_name: str, user_prompt: str = "") -> List[Dict[str, str]]:
+    """
+    Fetches live internet search snippets (via DuckDuckGo HTML) for company profile,
+    CIN, directors/promoters, and financial data when a company is not on Screener.in
+    or to supplement Screener with individual promoter/director details.
+    """
+    if not company_name or not company_name.strip():
+        return []
+
+    queries = [
+        f"{company_name.strip()} CIN directors promoters revenue profit financial India",
+    ]
+    if user_prompt and user_prompt.strip():
+        queries.append(f"{company_name.strip()} {user_prompt.strip()}")
+
+    results: List[Dict[str, str]] = []
+    seen_snippets = set()
+
+    try:
+        with httpx.Client(headers=SCREENER_HEADERS, timeout=6.0, follow_redirects=True) as client:
+            for q in queries[:2]:
+                resp = client.post("https://html.duckduckgo.com/html/", data={"q": q})
+                if resp.status_code != 200:
+                    continue
+                titles = re.findall(r'class="result__a"[^>]*>(.*?)</a>', resp.text, re.DOTALL)
+                snippets = re.findall(r'class="result__snippet"[^>]*>(.*?)</a>', resp.text, re.DOTALL)
+                for idx, raw_snip in enumerate(snippets[:6]):
+                    snip = html_lib.unescape(_strip_html(raw_snip))
+                    title = html_lib.unescape(_strip_html(titles[idx])) if idx < len(titles) else ""
+                    if snip and snip not in seen_snippets:
+                        seen_snippets.add(snip)
+                        results.append({"title": title, "snippet": snip})
+    except Exception as e:
+        logger.warning(f"Web search fallback failed for {company_name}: {e}")
+
+    return results[:10]
