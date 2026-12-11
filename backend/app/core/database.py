@@ -7,16 +7,33 @@ db_url = settings.DATABASE_URL
 if db_url and db_url.startswith("postgres://"):
     db_url = db_url.replace("postgres://", "postgresql://", 1)
 
+# Ensure SQLAlchemy uses an installed PostgreSQL driver (psycopg v3 or psycopg2)
+if db_url and db_url.startswith("postgresql+psycopg://"):
+    try:
+        import psycopg  # noqa: F401
+    except ImportError:
+        db_url = db_url.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
+elif db_url and db_url.startswith("postgresql://"):
+    try:
+        import psycopg2  # noqa: F401
+    except ImportError:
+        try:
+            import psycopg  # noqa: F401
+            db_url = db_url.replace("postgresql://", "postgresql+psycopg://", 1)
+        except ImportError:
+            pass
+
 connect_args = {}
 
 # Test PostgreSQL connection; if it fails, auto-fallback to local SQLite
 if db_url and "postgres" in db_url:
     try:
         # Short timeout test engine
-        test_engine = create_engine(db_url, pool_pre_ping=True, connect_args={"connect_timeout": 5})
+        test_engine = create_engine(db_url, pool_pre_ping=True, connect_args={"connect_timeout": 10})
         with test_engine.connect() as conn:
             pass
         engine = test_engine
+        print("[DATABASE]: Connected to PostgreSQL successfully.")
     except Exception as e:
         print(f"\n[DATABASE WARNING]: PostgreSQL connection failed: {e}. Falling back to SQLite database: sqlite:///./loancraft.db")
         db_url = "sqlite:///./loancraft.db"
