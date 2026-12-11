@@ -133,16 +133,27 @@ class DocumentGeneratorService:
 
         # Add Table of Contents
         doc.add_heading('Table of Contents', level=1)
-        doc.add_paragraph("1. Executive Summary\n2. Borrower & Promoter Profile\n3. Technical & Feasibility Analysis\n4. Financial Appraisal & Ratios\n5. Risk Mitigations & Recommendations")
+        doc.add_paragraph(
+            "1. Executive Summary\n"
+            "2. Borrower & Promoter Profile\n"
+            "3. Industry Analysis\n"
+            "4. SWOT Analysis\n"
+            "5. Project Feasibility & Cost Summary\n"
+            "6. Financial Appraisal & Ratios\n"
+            "7. Risk Analysis & Mitigations\n"
+            "8. Credit Opinion & Bank Recommendation"
+        )
         doc.add_page_break()
 
+        headers_map = data.get("headers") or {}
+
         # Section 1: Executive Summary
-        h1 = doc.add_heading('1. Executive Summary', level=1)
+        h1 = doc.add_heading(headers_map.get("executive_summary") or '1. Executive Summary', level=1)
         h1.runs[0].font.color.rgb = primary_color
         _add_formatted_docx(doc, data.get("executive_summary", "This report details the project feasibility..."))
 
         # Section 2: Borrower & Promoter Profile (Tabular + Narrative)
-        h2 = doc.add_heading('2. Borrower & Promoter Profile', level=1)
+        h2 = doc.add_heading(headers_map.get("borrower_profile") or '2. Borrower & Promoter Profile', level=1)
         h2.runs[0].font.color.rgb = primary_color
 
         borrower = data.get("borrower_details") or {}
@@ -176,34 +187,47 @@ class DocumentGeneratorService:
 
         _add_formatted_docx(doc, data.get("borrower_profile", "The borrower exhibits high credit score..."))
 
-        # Project & Cost Summary Table
+        # Section 3: Industry Analysis
+        if data.get("industry_analysis"):
+            h_ind = doc.add_heading(headers_map.get("industry_analysis") or '3. Industry Analysis', level=1)
+            h_ind.runs[0].font.color.rgb = primary_color
+            _add_formatted_docx(doc, data.get("industry_analysis"))
+
+        # Section 4: SWOT Analysis
+        if data.get("swot_analysis"):
+            h_swot = doc.add_heading(headers_map.get("swot_analysis") or '4. SWOT Analysis', level=1)
+            h_swot.runs[0].font.color.rgb = primary_color
+            _add_formatted_docx(doc, data.get("swot_analysis"))
+
+        # Section 5: Project Feasibility & Cost Summary
         project = data.get("project_details") or {}
-        if project:
-            h_proj = doc.add_heading('3. Project & Cost Summary', level=1)
+        if project or data.get("project_feasibility"):
+            h_proj = doc.add_heading(headers_map.get("project_feasibility") or '5. Project Feasibility & Cost Summary', level=1)
             h_proj.runs[0].font.color.rgb = primary_color
-            tech = project.get("technical_details") or {}
-            proj_rows = [
-                ["Project Name", project.get("project_name") or "—"],
-                ["Project Type", project.get("project_type") or "—"],
-                ["Location", project.get("location") or "—"],
-                ["Status", project.get("status") or "—"],
-            ]
-            if tech:
-                proj_rows.extend([
-                    ["Land Cost", _fmt_cr(tech.get("land_cost"))],
-                    ["Civil Works", _fmt_cr(tech.get("civil_works"))],
-                    ["Plant & Machinery", _fmt_cr(tech.get("plant_machinery"))],
-                    ["Total Project Cost", _fmt_cr(tech.get("total_cost"))],
-                    ["Promoter Equity", _fmt_cr(tech.get("promoter_equity"))],
-                    ["Proposed Term Loan", _fmt_cr(tech.get("term_loan"))],
-                ])
-            DocumentGeneratorService._add_docx_kv_table(doc, proj_rows)
+            if project:
+                tech = project.get("technical_details") or {}
+                proj_rows = [
+                    ["Project Name", project.get("project_name") or "—"],
+                    ["Project Type", project.get("project_type") or "—"],
+                    ["Location", project.get("location") or "—"],
+                    ["Status", project.get("status") or "—"],
+                ]
+                if tech:
+                    proj_rows.extend([
+                        ["Land Cost", _fmt_cr(tech.get("land_cost"))],
+                        ["Civil Works", _fmt_cr(tech.get("civil_works"))],
+                        ["Plant & Machinery", _fmt_cr(tech.get("plant_machinery"))],
+                        ["Total Project Cost", _fmt_cr(tech.get("total_cost"))],
+                        ["Promoter Equity", _fmt_cr(tech.get("promoter_equity"))],
+                        ["Proposed Term Loan", _fmt_cr(tech.get("term_loan"))],
+                    ])
+                DocumentGeneratorService._add_docx_kv_table(doc, proj_rows)
             if data.get("project_feasibility"):
                 _add_formatted_docx(doc, data.get("project_feasibility", ""))
 
-        # Section 4: Financial Statements Table
-        h3 = doc.add_heading('4. Financial Statements & Ratio Analysis', level=1)
-        h3.runs[0].font.color.rgb = primary_color
+        # Section 6: Financial Statements Table
+        h_fin = doc.add_heading(headers_map.get("financials") or '6. Financial Appraisal & Ratios', level=1)
+        h_fin.runs[0].font.color.rgb = primary_color
         
         financials = data.get("financials", {})
         if financials:
@@ -220,6 +244,21 @@ class DocumentGeneratorService:
                 row_cells[0].text = str(key).replace("_", " ").title()
                 row_cells[1].text = f"{val:,.2f}" if isinstance(val, (int, float)) else str(val)
                 row_cells[2].text = "Aligned with covenants"
+
+        # Section 7: Risk Analysis & Mitigations
+        if data.get("risk_analysis"):
+            h_risk = doc.add_heading(headers_map.get("risk_analysis") or '7. Risk Analysis & Mitigations', level=1)
+            h_risk.runs[0].font.color.rgb = primary_color
+            _add_formatted_docx(doc, data.get("risk_analysis"))
+
+        # Section 8: Credit Opinion & Bank Recommendation
+        if data.get("credit_opinion") or data.get("recommendation"):
+            h_rec = doc.add_heading(headers_map.get("recommendation") or '8. Bank Recommendation', level=1)
+            h_rec.runs[0].font.color.rgb = primary_color
+            if data.get("credit_opinion"):
+                _add_formatted_docx(doc, data.get("credit_opinion"))
+            if data.get("recommendation"):
+                _add_formatted_docx(doc, data.get("recommendation"))
 
         # Save to byte stream
         file_stream = BytesIO()
@@ -317,21 +356,29 @@ class DocumentGeneratorService:
         story.append(PageBreak())
 
         # TOC
+        headers_map = data.get("headers") or {}
         story.append(Paragraph("Table of Contents", styles['SectionHeading']))
         story.append(Spacer(1, 10))
-        story.append(Paragraph("1. Executive Summary ........................................................................ 3", styles['ReportBody']))
-        story.append(Paragraph("2. Borrower and Promoter Profile ............................................................. 4", styles['ReportBody']))
-        story.append(Paragraph("3. Technical Assessment & Project Means ................................................ 5", styles['ReportBody']))
-        story.append(Paragraph("4. Credit Appraisal & Financial Covenants .................................................... 6", styles['ReportBody']))
+        for toc_line in [
+            "1. Executive Summary",
+            "2. Borrower and Promoter Profile",
+            "3. Industry Analysis",
+            "4. SWOT Analysis",
+            "5. Project Feasibility & Cost Summary",
+            "6. Financial Appraisal & Ratios",
+            "7. Risk Analysis & Mitigations",
+            "8. Credit Opinion & Bank Recommendation",
+        ]:
+            story.append(Paragraph(toc_line, styles['ReportBody']))
         story.append(PageBreak())
 
         # Section 1: Executive Summary
-        story.append(Paragraph("1. Executive Summary", styles['SectionHeading']))
+        story.append(Paragraph(_safe_pdf_text(headers_map.get("executive_summary") or "1. Executive Summary"), styles['SectionHeading']))
         _add_formatted_pdf(story, data.get("executive_summary", "Detailed summaries of proposed project plans and finances."), styles)
         story.append(Spacer(1, 12))
 
         # Section 2: Borrower & Promoter Profile (Tabular + Narrative)
-        story.append(Paragraph("2. Borrower & Promoter Profile", styles['SectionHeading']))
+        story.append(Paragraph(_safe_pdf_text(headers_map.get("borrower_profile") or "2. Borrower & Promoter Profile"), styles['SectionHeading']))
         borrower = data.get("borrower_details") or {}
         if borrower:
             story.append(Paragraph("Company & Entity Details", styles['SubHeading']))
@@ -366,35 +413,48 @@ class DocumentGeneratorService:
         _add_formatted_pdf(story, data.get("borrower_profile", "Detailed promoter backings, incorporation status, and management profiles."), styles)
         story.append(Spacer(1, 12))
 
-        # Section 3: Project & Cost Summary Table
+        # Section 3: Industry Analysis
+        if data.get("industry_analysis"):
+            story.append(Paragraph(_safe_pdf_text(headers_map.get("industry_analysis") or "3. Industry Analysis"), styles['SectionHeading']))
+            _add_formatted_pdf(story, data.get("industry_analysis"), styles)
+            story.append(Spacer(1, 12))
+
+        # Section 4: SWOT Analysis
+        if data.get("swot_analysis"):
+            story.append(Paragraph(_safe_pdf_text(headers_map.get("swot_analysis") or "4. SWOT Analysis"), styles['SectionHeading']))
+            _add_formatted_pdf(story, data.get("swot_analysis"), styles)
+            story.append(Spacer(1, 12))
+
+        # Section 5: Project Feasibility & Cost Summary
         project = data.get("project_details") or {}
-        if project:
-            story.append(Paragraph("3. Project & Cost Summary", styles['SectionHeading']))
-            tech = project.get("technical_details") or {}
-            proj_rows = [
-                ["Project Parameter", "Details"],
-                ["Project Name", str(project.get("project_name") or "—")],
-                ["Project Type", str(project.get("project_type") or "—")],
-                ["Location", str(project.get("location") or "—")],
-                ["Status", str(project.get("status") or "—")],
-            ]
-            if tech:
-                proj_rows.extend([
-                    ["Land Cost", _fmt_cr(tech.get("land_cost"))],
-                    ["Civil Works", _fmt_cr(tech.get("civil_works"))],
-                    ["Plant & Machinery", _fmt_cr(tech.get("plant_machinery"))],
-                    ["Total Project Cost", _fmt_cr(tech.get("total_cost"))],
-                    ["Promoter Equity", _fmt_cr(tech.get("promoter_equity"))],
-                    ["Proposed Term Loan", _fmt_cr(tech.get("term_loan"))],
-                ])
-            story.append(DocumentGeneratorService._pdf_table(proj_rows, [170, 330]))
-            story.append(Spacer(1, 10))
+        if project or data.get("project_feasibility"):
+            story.append(Paragraph(_safe_pdf_text(headers_map.get("project_feasibility") or "5. Project Feasibility & Cost Summary"), styles['SectionHeading']))
+            if project:
+                tech = project.get("technical_details") or {}
+                proj_rows = [
+                    ["Project Parameter", "Details"],
+                    ["Project Name", str(project.get("project_name") or "—")],
+                    ["Project Type", str(project.get("project_type") or "—")],
+                    ["Location", str(project.get("location") or "—")],
+                    ["Status", str(project.get("status") or "—")],
+                ]
+                if tech:
+                    proj_rows.extend([
+                        ["Land Cost", _fmt_cr(tech.get("land_cost"))],
+                        ["Civil Works", _fmt_cr(tech.get("civil_works"))],
+                        ["Plant & Machinery", _fmt_cr(tech.get("plant_machinery"))],
+                        ["Total Project Cost", _fmt_cr(tech.get("total_cost"))],
+                        ["Promoter Equity", _fmt_cr(tech.get("promoter_equity"))],
+                        ["Proposed Term Loan", _fmt_cr(tech.get("term_loan"))],
+                    ])
+                story.append(DocumentGeneratorService._pdf_table(proj_rows, [170, 330]))
+                story.append(Spacer(1, 10))
             if data.get("project_feasibility"):
                 _add_formatted_pdf(story, data.get("project_feasibility"), styles)
-                story.append(Spacer(1, 10))
+                story.append(Spacer(1, 12))
 
-        # Financial Data Table
-        story.append(Paragraph("4. Financial Appraisal & Key Metrics", styles['SectionHeading']))
+        # Section 6: Financial Data Table
+        story.append(Paragraph(_safe_pdf_text(headers_map.get("financials") or "6. Financial Appraisal & Ratios"), styles['SectionHeading']))
         financials = data.get("financials", {})
         if financials:
             table_data = [["Financial Metric", "Value", "Assessment Status"]]
@@ -402,6 +462,22 @@ class DocumentGeneratorService:
                 formatted_v = f"{v:,.2f}" if isinstance(v, (int, float)) else str(v)
                 table_data.append([str(k).replace("_", " ").title(), formatted_v, "Within Covenants"])
             story.append(DocumentGeneratorService._pdf_table(table_data, [200, 150, 150]))
+            story.append(Spacer(1, 12))
+
+        # Section 7: Risk Analysis
+        if data.get("risk_analysis"):
+            story.append(Paragraph(_safe_pdf_text(headers_map.get("risk_analysis") or "7. Risk Analysis & Mitigations"), styles['SectionHeading']))
+            _add_formatted_pdf(story, data.get("risk_analysis"), styles)
+            story.append(Spacer(1, 12))
+
+        # Section 8: Credit Opinion & Bank Recommendation
+        if data.get("credit_opinion") or data.get("recommendation"):
+            story.append(Paragraph(_safe_pdf_text(headers_map.get("recommendation") or "8. Bank Recommendation"), styles['SectionHeading']))
+            if data.get("credit_opinion"):
+                _add_formatted_pdf(story, data.get("credit_opinion"), styles)
+                story.append(Spacer(1, 8))
+            if data.get("recommendation"):
+                _add_formatted_pdf(story, data.get("recommendation"), styles)
 
         doc.build(story)
         buffer.seek(0)
