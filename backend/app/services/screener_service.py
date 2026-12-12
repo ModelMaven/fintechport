@@ -216,55 +216,67 @@ def fetch_web_search_context(company_name: str, user_prompt: str = "", include_f
     core_name = re.sub(r"\b(Pvt\.?|Private|Ltd\.?|Limited|LLP)\b", "", company_name, flags=re.IGNORECASE).strip()
     core_name = re.sub(r"\s+", " ", core_name) or company_name
 
+    # Quote core_name first so Google only returns pages about this exact company (avoiding unrelated companies' directors)
     queries = [
-        f"{core_name} promoters board of directors shareholding India",
+        f'"{core_name}" promoters directors shareholding India',
     ]
     if include_financials:
-        queries.append(f"{core_name} CIN revenue profit financial India")
+        queries.append(f'"{core_name}" CIN revenue profit financial India')
+
+    def _run_serper_query(client: httpx.Client, q: str, seen_links: set) -> int:
+        added = 0
+        r = client.post(
+            "https://google.serper.dev/search",
+            headers={"X-API-KEY": serper_key, "Content-Type": "application/json"},
+            json={"q": q, "gl": "in", "num": 6},
+        )
+        if r.status_code == 200:
+            data = r.json()
+            kg = data.get("knowledgeGraph")
+            if isinstance(kg, dict) and kg.get("title"):
+                results.append(
+                    {
+                        "source": "google_kg",
+                        "title": kg.get("title", ""),
+                        "snippet": json.dumps(kg.get("attributes", kg.get("description", ""))),
+                    }
+                )
+                added += 1
+            ab = data.get("answerBox")
+            if isinstance(ab, dict) and (ab.get("snippet") or ab.get("answer")):
+                results.append(
+                    {
+                        "source": "google_answer",
+                        "title": ab.get("title", ""),
+                        "snippet": ab.get("snippet") or ab.get("answer", ""),
+                    }
+                )
+                added += 1
+            for item in data.get("organic", [])[:5]:
+                link = item.get("link", "google")
+                if link not in seen_links:
+                    seen_links.add(link)
+                    results.append(
+                        {
+                            "source": link,
+                            "title": item.get("title", ""),
+                            "snippet": item.get("snippet", ""),
+                        }
+                    )
+                    added += 1
+        else:
+            logger.warning(f"Serper API returned {r.status_code}: {r.text[:200]}")
+        return added
 
     if serper_key:
         try:
             seen_links = set()
             with httpx.Client(timeout=8.0) as client:
                 for q in queries:
-                    r = client.post(
-                        "https://google.serper.dev/search",
-                        headers={"X-API-KEY": serper_key, "Content-Type": "application/json"},
-                        json={"q": q, "gl": "in", "num": 6},
-                    )
-                    if r.status_code == 200:
-                        data = r.json()
-                        kg = data.get("knowledgeGraph")
-                        if isinstance(kg, dict) and kg.get("title"):
-                            results.append(
-                                {
-                                    "source": "google_kg",
-                                    "title": kg.get("title", ""),
-                                    "snippet": json.dumps(kg.get("attributes", kg.get("description", ""))),
-                                }
-                            )
-                        ab = data.get("answerBox")
-                        if isinstance(ab, dict) and (ab.get("snippet") or ab.get("answer")):
-                            results.append(
-                                {
-                                    "source": "google_answer",
-                                    "title": ab.get("title", ""),
-                                    "snippet": ab.get("snippet") or ab.get("answer", ""),
-                                }
-                            )
-                        for item in data.get("organic", [])[:5]:
-                            link = item.get("link", "google")
-                            if link not in seen_links:
-                                seen_links.add(link)
-                                results.append(
-                                    {
-                                        "source": link,
-                                        "title": item.get("title", ""),
-                                        "snippet": item.get("snippet", ""),
-                                    }
-                                )
-                    else:
-                        logger.warning(f"Serper API returned {r.status_code}: {r.text[:200]}")
+                    _run_serper_query(client, q, seen_links)
+                # Only fall back to unquoted search if exact quoted match returned fewer than 2 items
+                if len(results) < 2:
+                    _run_serper_query(client, f"{core_name} promoters directors India", seen_links)
             logger.info(f"Serper returned {len(results)} search items for {company_name}")
         except Exception as e:
             logger.warning(f"Serper search failed for {company_name}: {e}")

@@ -328,7 +328,7 @@ We recommend the sanction of the following credit facilities for **{company}**'s
         {screener_block}
         IMPORTANT INSTRUCTIONS:
         1. Provide the latest available corporate registration (CIN), incorporation date, ALL key promoters/founders/managing directors and major promoter-group shareholders (include every key promoter, not just one), latest revenue, net profit (PAT), depreciation, debt, and recent/ongoing projects as of {current_year}. If LIVE SCREENER.IN DATA is provided above, treat its Sales, Net Profit, Depreciation, Borrowings, and Shareholding figures (already in Rs. Crores) as the primary ground truth.
-        2. For `promoter_details`: list ONLY real, verified promoters, founders, and directors that appear in the live data/search results or that you are 100% certain about. NEVER invent or guess individual promoter names if you are unsure (use `"Promoter & Promoter Group"` instead of guessing wrong names). If an individual promoter's exact `age`, `equity_percentage`, or `net_worth` is not verified, set it to `0`, and include a `"Promoter & Promoter Group"` entry if aggregate promoter % is known from Screener.in.
+        2. For `promoter_details`: extract ALL verified promoters, founders, and directors that explicitly belong to "{company_name}" from the live data/search results. STRICTLY IGNORE directors/names from any unrelated company, "similar companies", or "other directorships" in snippets. Do NOT drop valid promoters when multiple are listed, and NEVER invent names. If an individual promoter's exact `age`, `equity_percentage`, or `net_worth` is not verified, set it to `0`, and include a `"Promoter & Promoter Group"` entry if aggregate promoter % is known from Screener.in.
         3. ALL monetary numeric fields (including each promoter's `net_worth`) MUST be expressed in **Crores INR** (e.g. if revenue is Rs. 150 Crores, write 150.0; do NOT write raw Rupees like 1500000000).
         4. Populate BOTH the company profile fields AND the financial statement fields (`audited_fy25_revenue`, `audited_fy25_pat`, `audited_fy25_depr`, `projected_fy26_revenue`, `projected_fy26_pat`, `projected_fy26_depr`).
         
@@ -427,7 +427,7 @@ We recommend the sanction of the following credit facilities for **{company}**'s
             logger.info(f"Sending autofill request to AI ({DEFAULT_GEMINI_MODELS[0]}) for: {company_name}")
             # Skip Gemini's googleSearch tool whenever live Screener.in or DuckDuckGo web data was already fetched
             has_live_context = bool(screener_data or web_snippets)
-            txt = self._call_gemini(prompt, use_search=not has_live_context, temperature=0.2, json_mode=True)
+            txt = self._call_gemini(prompt, use_search=not has_live_context, temperature=0.0, json_mode=True)
             if txt:
                 logger.info(f"Gemini raw response text length: {len(txt)}")
                 parsed = self._extract_json(txt)
