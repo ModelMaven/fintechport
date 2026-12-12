@@ -3,7 +3,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 from app.core.config import settings
 
-db_url = settings.DATABASE_URL
+db_url = (settings.DATABASE_URL or "").strip()
+db_connection_error = None
 if db_url and db_url.startswith("postgres://"):
     db_url = db_url.replace("postgres://", "postgresql://", 1)
 
@@ -40,6 +41,7 @@ if db_url and "postgres" in db_url:
         engine = test_engine
         print("[DATABASE]: Connected to PostgreSQL successfully.")
     except Exception as e:
+        db_connection_error = str(e)
         print(f"\n[DATABASE WARNING]: PostgreSQL connection failed: {e}. Falling back to SQLite database: sqlite:///./loancraft.db")
         db_url = "sqlite:///./loancraft.db"
         connect_args = {"check_same_thread": False}

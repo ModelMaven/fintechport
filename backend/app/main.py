@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
-from app.core.database import engine, Base
+from app.core.database import engine, Base, db_connection_error
 from app.api import auth, borrowers, projects, calculations, ocr, reports, admin
 
 # Automatically initialize database schema tables
@@ -39,5 +39,7 @@ def read_root():
     return {
         "status": "online",
         "service": settings.PROJECT_NAME,
-        "environment": settings.ENVIRONMENT
+        "environment": settings.ENVIRONMENT,
+        "database": "postgresql" if "postgres" in str(engine.url) else "sqlite",
+        "database_error": db_connection_error,
     }
